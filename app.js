@@ -121,6 +121,7 @@
       mountain: bool(e.mountain), mountainHrs: num(e.mountainHrs),
       externalLoad: bool(e.externalLoad), externalLoadHrs: num(e.externalLoadHrs),
       hoist: bool(e.hoist), fire: bool(e.fire), alaska: bool(e.alaska), combat: bool(e.combat),
+      combatHrs: num(e.combatHrs),
       remarks: String(e.remarks || ''),
       syncedAt: e.syncedAt ? String(e.syncedAt) : '',
       dirty: e.dirty === undefined ? true : !!e.dirty,
@@ -131,6 +132,11 @@
     if (o.longLineHrs > 0) o.longLine = true;
     if (o.mountainHrs > 0) o.mountain = true;
     if (o.externalLoadHrs > 0) o.externalLoad = true;
+    // Combat column may hold combat hours (baseline) instead of a yes/no flag.
+    var combatRaw = e.combat;
+    if (typeof combatRaw === 'number' && combatRaw > 1) { o.combatHrs = num(combatRaw); o.combat = true; }
+    else if (typeof combatRaw === 'string' && /^\d+(\.\d+)?$/.test(combatRaw.trim()) && parseFloat(combatRaw) > 1) { o.combatHrs = num(combatRaw); o.combat = true; }
+    if (o.combatHrs > 0) o.combat = true;
     return o;
   }
   function normCategory(v) {
@@ -473,7 +479,7 @@
   function computeTotals(list) {
     var t = { total: 0, pic: 0, sic: 0, xc: 0, night: 0, nvg: 0, actualInst: 0, simInst: 0, mtp: 0, dayLdg: 0, nightLdg: 0,
       overwaterHrs: 0, longLineHrs: 0, mountainHrs: 0, externalLoadHrs: 0,
-      overwater: 0, longLine: 0, mountain: 0, externalLoad: 0, hoist: 0, fire: 0, alaska: 0, combat: 0, flights: list.length,
+      overwater: 0, longLine: 0, mountain: 0, externalLoad: 0, hoist: 0, fire: 0, alaska: 0, combat: 0, combatHrs: 0, flights: list.length,
       rotor: 0, fixedWing: 0, rotorFlights: 0, fwFlights: 0 };
     list.forEach(function (e) {
       t.total += e.totalHrs; t.pic += e.pic; t.sic += e.sic; t.xc += e.xc; t.night += e.night; t.nvg += e.nvg;
@@ -482,6 +488,7 @@
       if (e.overwater) t.overwater++; if (e.longLine) t.longLine++; if (e.mountain) t.mountain++; if (e.externalLoad) t.externalLoad++;
       if (isFW(e)) { t.fixedWing += e.totalHrs; t.fwFlights++; } else { t.rotor += e.totalHrs; t.rotorFlights++; }
       if (e.hoist) t.hoist++; if (e.fire) t.fire++; if (e.alaska) t.alaska++; if (e.combat) t.combat++;
+      t.combatHrs += e.combatHrs || 0;
     });
     return t;
   }
@@ -495,7 +502,8 @@
     var t = computeTotals(state.entries);
     var kpis = [
       ['Total Time', fmt(t.total)], ['PIC', fmt(t.pic)], ['SIC', fmt(t.sic)], ['Cross-Country', fmt(t.xc)],
-      ['Night (Unaided)', fmt(t.night)], ['NVG', fmt(t.nvg)], ['Overwater', fmt(t.overwaterHrs)], ['Long Line / Vert Ref', fmt(t.longLineHrs)],
+      ['Night (Unaided)', fmt(t.night)], ['NVG', fmt(t.nvg)], ['Night Total', fmt(t.night + t.nvg)], ['Combat', fmt(t.combatHrs)],
+      ['Overwater', fmt(t.overwaterHrs)], ['Long Line / Vert Ref', fmt(t.longLineHrs)],
       ['Mountain / High-DA', fmt(t.mountainHrs)], ['External Load', fmt(t.externalLoadHrs)], ['MTP', fmt(t.mtp)],
       ['Landings (Day / Night)', t.dayLdg + ' / ' + t.nightLdg], ['Rotorcraft', fmt(t.rotor)], ['Fixed Wing', fmt(t.fixedWing)]
     ];
@@ -639,7 +647,7 @@
       fmt(e.actualInst), fmt(e.simInst), fmt(e.mtp), e.dayLdg, e.nightLdg,
       e.overwater ? 'TRUE' : 'FALSE', fmt(e.overwaterHrs), e.longLine ? 'TRUE' : 'FALSE', fmt(e.longLineHrs), e.lineLength,
       e.mountain ? 'TRUE' : 'FALSE', fmt(e.mountainHrs), e.externalLoad ? 'TRUE' : 'FALSE', fmt(e.externalLoadHrs),
-      e.hoist ? 'TRUE' : 'FALSE', e.fire ? 'TRUE' : 'FALSE', e.alaska ? 'TRUE' : 'FALSE', e.combat ? 'TRUE' : 'FALSE',
+      e.hoist ? 'TRUE' : 'FALSE', e.fire ? 'TRUE' : 'FALSE', e.alaska ? 'TRUE' : 'FALSE', (e.combatHrs > 0 ? fmt(e.combatHrs) : (e.combat ? 'TRUE' : 'FALSE')),
       e.remarks, e.syncedAt || '', e.category || 'Rotorcraft'];
   }
   function exportCsv() {
@@ -899,6 +907,90 @@
       .catch(function () { toast('Could not load the script. Connect once while online.'); });
   }
 
+
+  // ---------------- reconciled logbook seed ----------------
+  var SEED_URL = './reconciled-seed.json';
+  var seedCache = null;
+  function fetchSeed() {
+    if (seedCache) return Promise.resolve(seedCache);
+    return fetch(SEED_URL, { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw new Error('Could not load the reconciled logbook (' + r.status + ').');
+      return r.json();
+    }).then(function (data) {
+      var list = Array.isArray(data) ? data : (data.entries || []);
+      if (!list.length) throw new Error('Reconciled logbook file is empty.');
+      seedCache = list;
+      return list;
+    });
+  }
+  function seedSignature(list) {
+    return list.map(function (e) { return e.id; }).sort().join('|');
+  }
+  function alreadyLoaded(list) {
+    if (state.entries.length !== list.length) return false;
+    var have = {};
+    state.entries.forEach(function (e) { have[e.id] = e; });
+    return list.every(function (raw) {
+      var e = have[raw.id];
+      if (!e) return false;
+      var want = normalizeEntry(raw);
+      return Math.abs((e.totalHrs || 0) - want.totalHrs) < 0.05 && Math.abs((e.pic || 0) - want.pic) < 0.05;
+    });
+  }
+  function applySeed(list) {
+    state.entries = list.map(function (raw) {
+      var e = normalizeEntry(raw);
+      e.dirty = false;
+      if (!e.syncedAt) e.syncedAt = 'seed';
+      return e;
+    });
+    state.deleted = [];
+    sortEntries();
+    persistEntries();
+    collectTailsFromEntries();
+    renderTypeSelect();
+    renderTailSelect(state.lastTail || undefined);
+    updateSyncPill();
+    updateSeedBanner();
+    if (state.view === 'history') renderHistory();
+    if (state.view === 'totals') renderTotals();
+    if (state.view === 'backup') renderBackup();
+  }
+  function updateSeedBanner() {
+    var b = $('seedBanner');
+    if (!b) return;
+    b.classList.toggle('hidden', state.entries.length > 0);
+  }
+  function loadReconciledLogbook(opts) {
+    opts = opts || {};
+    return fetchSeed().then(function (list) {
+      if (alreadyLoaded(list)) {
+        if (!opts.silent) toast('Reconciled logbook is already loaded');
+        updateSeedBanner();
+        return false;
+      }
+      if (state.entries.length && !opts.skipConfirm) {
+        var ok = confirm('Replace the ' + state.entries.length + ' flight' + (state.entries.length === 1 ? '' : 's') + ' on this device with the reconciled logbook (1,721.3 hrs)?');
+        if (!ok) return false;
+      }
+      applySeed(list);
+      if (!opts.silent) toast('Reconciled logbook loaded · 1,721.3 hrs');
+      return true;
+    }).catch(function (err) {
+      if (!opts.silent) toast(err.message || 'Could not load the reconciled logbook');
+      return false;
+    });
+  }
+  function autoLoadSeedIfEmpty() {
+    if (state.entries.length) { updateSeedBanner(); return Promise.resolve(false); }
+    return loadReconciledLogbook({ silent: true, skipConfirm: true }).then(function (loaded) {
+      updateSeedBanner();
+      if (loaded && state.view === 'totals') renderTotals();
+      if (loaded && state.view === 'history') renderHistory();
+      return loaded;
+    });
+  }
+
   // ---------------- theme ----------------
   function applyTheme(theme) {
     document.body.classList.toggle('dark', theme !== 'light');
@@ -1007,6 +1099,8 @@
     $('exportCsvBtn').addEventListener('click', exportCsv);
     $('exportJsonBtn').addEventListener('click', exportJson);
     $('importFile').addEventListener('change', onImportFile);
+    if ($('loadSeedBtn')) $('loadSeedBtn').addEventListener('click', function () { loadReconciledLogbook(); });
+    if ($('seedBannerBtn')) $('seedBannerBtn').addEventListener('click', function () { loadReconciledLogbook(); });
     $('wipeBtn').addEventListener('click', function () {
       if (!state.entries.length) { toast('No local flights to erase'); return; }
       if (!confirm('Erase ALL ' + state.entries.length + ' flights stored on this device? Export a backup first. Your Google Sheet is not changed.')) return;
@@ -1039,10 +1133,11 @@
       window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); });
     }
     if (syncConfigured() && state.settings.autoSync && navigator.onLine && (pendingEntries().length || state.deleted.length)) syncPending(true);
+    autoLoadSeedIfEmpty();
   }
 
   // Exposed for testing only.
-  window.HLog = { state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS };
+  window.HLog = { state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

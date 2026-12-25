@@ -1,5 +1,5 @@
-const CACHE = 'helicopter-logbook-v4';
-const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './google-apps-script.gs',
+const CACHE = 'helicopter-logbook-v5';
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './google-apps-script.gs', './reconciled-seed.json',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

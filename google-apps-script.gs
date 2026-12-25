@@ -120,7 +120,7 @@ function entryToRow_(e, stamp) {
     bool_(e.hoist),
     bool_(e.fire),
     bool_(e.alaska),
-    bool_(e.combat),
+    (num_(e.combatHrs) > 0 ? num_(e.combatHrs) : bool_(e.combat)),
     e.remarks || '',
     stamp,
     category_(e.category)
@@ -157,7 +157,8 @@ function rowToEntry_(r) {
     hoist: bool_(r[25]),
     fire: bool_(r[26]),
     alaska: bool_(r[27]),
-    combat: bool_(r[28]),
+    combat: (typeof r[28] === 'number' && r[28] > 1) ? true : bool_(r[28]),
+    combatHrs: (typeof r[28] === 'number' && r[28] > 1) ? r[28] : (Number(r[28]) > 1 ? Number(r[28]) : 0),
     remarks: String(r[29] || ''),
     syncedAt: stampStr_(r[30]),
     category: category_(r[31])

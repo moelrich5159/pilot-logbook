@@ -29,6 +29,11 @@
 </header>
 
 <main>
+  <div class="seedbanner hidden" id="seedBanner">
+    <span>Your reconciled logbook (1,721.3 hrs) is ready to load.</span>
+    <button type="button" class="btn small primary" id="seedBannerBtn">Load Reconciled Logbook (1,721.3 hrs)</button>
+  </div>
+
   <!-- ======================= TAB 1: LOG FLIGHT ======================= -->
   <section class="view active" id="view-log" aria-labelledby="logTitle">
     <div class="viewhead">
@@ -168,6 +173,12 @@
   <!-- ======================= TAB 4: BACKUP & SYNC ======================= -->
   <section class="view" id="view-backup" aria-labelledby="bkTitle">
     <div class="viewhead"><h2 id="bkTitle">Backup &amp; Google Sync</h2></div>
+
+    <div class="card">
+      <h3 class="cardtitle">Reconciled Logbook</h3>
+      <p class="muted small">One tap loads the reconciled carry-over baseline and all 70 civilian helicopter flights (1,721.3 hrs, all PIC). A fresh install loads this automatically.</p>
+      <button type="button" class="btn primary block" id="loadSeedBtn">Load Reconciled Logbook (1,721.3 hrs)</button>
+    </div>
 
     <div class="card">
       <h3 class="cardtitle">Google Sheets Backup</h3>

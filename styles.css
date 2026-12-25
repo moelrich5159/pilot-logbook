@@ -170,3 +170,6 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-tem
   table.jlog td.cert .siglbl{text-align:center;font-size:5.8pt;font-weight:bold;letter-spacing:.5px}
   .jfoot{display:flex;justify-content:space-between;font-size:6.5pt;padding:2px 4px 0;color:#000}
 }
+
+.seedbanner{max-width:980px;margin:10px auto 0;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--amberbg);border:1px solid #FB4F14;border-radius:12px;font-size:.92rem}
+.seedbanner .btn{flex:none}
