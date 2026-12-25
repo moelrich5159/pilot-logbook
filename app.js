@@ -547,6 +547,7 @@
       ['Night', function (t) { return fmt(t.night); }],
       ['NVG', function (t) { return fmt(t.nvg); }],
       ['Instrument', function (t) { return fmt(t.instrument); }],
+      ['MTP', function (t) { return fmt(t.mtp); }],
       ['XC', function (t) { return fmt(t.xc); }],
       ['Mountain', function (t) { return fmt(t.mountainHrs); }],
       ['Combat', function (t) { return fmt(t.combatHrs); }],
@@ -1003,7 +1004,7 @@
       var e = have[raw.id];
       if (!e) return false;
       var want = normalizeEntry(raw);
-      return Math.abs((e.totalHrs || 0) - want.totalHrs) < 0.05 && Math.abs((e.pic || 0) - want.pic) < 0.05;
+      return Math.abs((e.totalHrs || 0) - want.totalHrs) < 0.05 && Math.abs((e.pic || 0) - want.pic) < 0.05 && Math.abs((e.mtp || 0) - want.mtp) < 0.05;
     });
   }
   function applySeed(list) {
