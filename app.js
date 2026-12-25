@@ -312,6 +312,7 @@
     renderTailSelect(state.lastTail || undefined);
     formOrig = null;
     $('fBucketChk').checked = false; $('fTankedChk').checked = false;
+    owManual = false; owAutoApplied = false;
     $('fHobbsStart').value = ''; $('fHobbsEnd').value = '';
     prefillFormHobbs();
     updateFormMissionState();
@@ -326,14 +327,13 @@
     renderTailSelect(cleanTail(e.tail) || ''); $('fRoute').value = e.route;
     setVal('fTotal', e.totalHrs || '');
     setVal('fPic', e.pic || ''); setVal('fSic', e.sic || ''); setVal('fXc', e.xc || '');
-    setVal('fNight', e.night || ''); setVal('fNvg', e.nvg || ''); setVal('fActualInst', e.actualInst || '');
-    setVal('fSimInst', e.simInst || ''); setVal('fMtp', e.mtp || '');
+    setVal('fMtp', e.mtp || '');
     setVal('fDayLdg', e.dayLdg || ''); setVal('fNightLdg', e.nightLdg || '');
     $('fOverwater').checked = e.overwater; setVal('fOverwaterHrs', e.overwaterHrs || '');
     $('fLongLine').checked = e.longLine; setVal('fLongLineHrs', e.longLineHrs || ''); $('fLineLength').value = e.lineLength || '';
     $('fMountain').checked = e.mountain; setVal('fMountainHrs', e.mountainHrs || '');
     $('fExternalLoad').checked = e.externalLoad; setVal('fExternalLoadHrs', e.externalLoadHrs || '');
-    $('fHoist').checked = e.hoist; $('fFire').checked = e.fire; $('fAlaska').checked = e.alaska; $('fCombat').checked = e.combat;
+    $('fHoist').checked = e.hoist; $('fFire').checked = e.fire; $('fAlaska').checked = e.alaska;
     $('fRemarks').value = e.remarks;
     $('fBucketChk').checked = (e.longLineHrs || 0) > 0;
     $('fTankedChk').checked = (e.tankedHrs || 0) > 0;
@@ -346,7 +346,9 @@
     setVal('fHooks', e.hooks || '');
     setVal('fDrops', e.drops || '');
     if (state.logMode === 'split') setLogMode('single');
-    $('moreFields').open = !!(e.night || e.nvg || e.actualInst || e.simInst || e.mtp || e.combat || e.alaska || e.hoist || e.overwater || e.mountain || e.sic);
+    $('moreFields').open = !!(e.mtp || e.alaska || e.hoist || e.overwater || e.mountain || e.sic);
+    owManual = true; // editing an existing entry: keep its saved Overwater as-is
+    owAutoApplied = false;
     $('logTitle').textContent = 'Edit Flight';
     $('saveBtn').textContent = 'Update Flight';
     $('cancelEditBtn').classList.remove('hidden');
@@ -371,6 +373,38 @@
     $('fBucketChk').closest('.missioncheck').classList.toggle('on', b);
     $('fTankedChk').closest('.missioncheck').classList.toggle('on', t);
   }
+  // Fire sorties log 50% of flight time as Overwater (rounded to 0.1 hr), unless the pilot typed an Overwater override.
+  var owManual = false;
+  var owAutoApplied = false;
+  function halfOverwater(hrs) { return Math.round(num(hrs) * 0.5 * 10) / 10; }
+  function formIsFireForOverwater() {
+    return $('fFire').checked || $('fBucketChk').checked || $('fTankedChk').checked;
+  }
+  function syncFormAutoOverwater() {
+    if (state.editingId || owManual) return;
+    if (formIsFireForOverwater()) {
+      var ow = halfOverwater($('fTotal').value);
+      $('fOverwater').checked = ow > 0;
+      $('fOverwaterHrs').value = ow > 0 ? fmt(ow) : '';
+      owAutoApplied = ow > 0;
+    } else if (owAutoApplied) {
+      $('fOverwater').checked = false;
+      $('fOverwaterHrs').value = '';
+      owAutoApplied = false;
+    }
+    refreshToggleUI();
+  }
+  function applyFormAutoOverwater(e) {
+    if (state.editingId || owManual) return;
+    if (formIsFireForOverwater()) {
+      var ow = halfOverwater(e.totalHrs);
+      e.overwaterHrs = ow;
+      e.overwater = ow > 0;
+    } else if (owAutoApplied) {
+      e.overwaterHrs = 0;
+      e.overwater = false;
+    }
+  }
   function readForm() {
     var type = $('fType').value;
     var e = {
@@ -382,8 +416,8 @@
       route: $('fRoute').value.trim(),
       totalHrs: num($('fTotal').value),
       pic: num($('fPic').value), sic: num($('fSic').value), xc: num($('fXc').value),
-      night: num($('fNight').value), nvg: num($('fNvg').value), actualInst: num($('fActualInst').value),
-      simInst: num($('fSimInst').value), mtp: num($('fMtp').value),
+      night: 0, nvg: 0, actualInst: 0,
+      simInst: 0, mtp: num($('fMtp').value),
       dayLdg: int($('fDayLdg').value), nightLdg: int($('fNightLdg').value),
       overwater: $('fOverwater').checked, overwaterHrs: $('fOverwater').checked ? num($('fOverwaterHrs').value) : 0,
       longLine: $('fBucketChk').checked,
@@ -391,18 +425,22 @@
       lineLength: $('fLongLine').checked ? $('fLineLength').value : '',
       mountain: $('fMountain').checked, mountainHrs: $('fMountain').checked ? num($('fMountainHrs').value) : 0,
       externalLoad: $('fExternalLoad').checked, externalLoadHrs: $('fExternalLoad').checked ? num($('fExternalLoadHrs').value) : 0,
-      hoist: $('fHoist').checked, fire: $('fFire').checked, alaska: $('fAlaska').checked, combat: $('fCombat').checked,
+      hoist: $('fHoist').checked, fire: $('fFire').checked, alaska: $('fAlaska').checked, combat: false,
       tankedHrs: missionHrsFromCheck($('fTankedChk').checked, num($('fTotal').value), 'tanked'), hooks: int($('fHooks').value), drops: int($('fDrops').value),
       startHobbs: hobbsVal($('fHobbsStart').value), endHobbs: hobbsVal($('fHobbsEnd').value),
       remarks: $('fRemarks').value.trim(),
       dirty: true,
       updatedAt: nowISO()
     };
-    // Keep combat hours on the baseline row when it is edited (the form only has a yes/no Combat box).
+    // Night, NVG, instrument, combat and night landings are no longer on the form: keep whatever the edited entry already has.
     if (state.editingId) {
       var prev = state.entries.find(function (x) { return x.id === state.editingId; });
-      if (prev && prev.combatHrs > 0 && e.combat) e.combatHrs = prev.combatHrs;
+      if (prev) {
+        e.night = prev.night || 0; e.nvg = prev.nvg || 0; e.actualInst = prev.actualInst || 0; e.simInst = prev.simInst || 0;
+        e.combat = !!prev.combat; e.combatHrs = prev.combatHrs || 0;
+      }
     }
+    applyFormAutoOverwater(e);
     if (state.editingId && formOrig) { e.altitudeFt = formOrig.altitudeFt; e.fuelBurnRate = formOrig.fuelBurnRate; }
     // Fast fire logging: a new rotorcraft sortie with PIC and SIC left blank is logged as PIC.
     if (!state.editingId && !e.pic && !e.sic && e.totalHrs > 0 && e.category !== 'Fixed Wing') e.pic = e.totalHrs;
@@ -1222,7 +1260,7 @@
   function newSplitRow(kind) { return { kind: kind || 'Fire', hrs: '', bucket: false, tanked: false, hooks: '', drops: '', note: '' }; }
   function renderSplitRows() {
     var html = splitRows.map(function (r, i) {
-      var kinds = ['Ferry', 'Fire', 'Other', 'Recon'].map(function (k) {
+      var kinds = ['Ferry', 'Fire', 'Maintenance Test Flight', 'Other', 'Recon'].map(function (k) {
         return '<option' + (k === r.kind ? ' selected' : '') + '>' + k + '</option>';
       }).join('');
       return '<div class="card sprow" data-i="' + i + '">' +
@@ -1331,6 +1369,12 @@
         remarks: 'Sortie ' + (i + 1) + ' of ' + n + ' \u00b7 ' + r.kind + (note ? ' \u00b7 ' + note : '') + ' \u00b7 day total ' + fmt(day),
         syncedAt: '', dirty: true
       });
+      if (r.kind === 'Fire') {
+        var ow = halfOverwater(hrs);
+        e.overwaterHrs = ow;
+        e.overwater = ow > 0;
+      }
+      if (r.kind === 'Maintenance Test Flight') e.mtp = hrs;
       applyMissionExternalLoad(e);
       state.entries.push(e);
     });
@@ -1781,6 +1825,7 @@
     // Mirror the manual total-time behavior: PIC follows the total when it was blank or equal to the old total.
     if (!state.editingId && ($('fPic').value === '' || $('fPic').value === prev) && !$('fFixedWing').checked) $('fPic').value = fmt(d);
     updateFormMissionState();
+    syncFormAutoOverwater();
   }
 
   // ======================= Flight Ops: aircraft, Hobbs, logging =======================
@@ -1880,6 +1925,8 @@
     var alt = int($('fbAlt').value);
     if (rate) parts.push(rate.toLocaleString() + ' lbs/hr' + (alt ? ' @ ' + alt.toLocaleString() + ' ft' : ''));
     else if (alt) parts.push(alt.toLocaleString() + ' ft');
+    var ow = opsAutoOverwater(ft !== null && ft > 0 ? ft : 0, d, c);
+    if (ow > 0) parts.push('Overwater ' + fmt(ow));
     return parts;
   }
   function renderOpsPreview() {
@@ -1906,6 +1953,13 @@
     if ($('opsHobbsStart').value !== '' && $('opsHobbsEnd').value !== '') parts.push('Hobbs ' + hobbsStr(hobbsVal($('opsHobbsStart').value)) + ' \u2192 ' + hobbsStr(hobbsVal($('opsHobbsEnd').value)));
     return parts.join(' | ');
   }
+  function opsIsFireFlight(d, c) {
+    return !!d.fire || c.drops > 0 || $('opsBucketChk').checked || $('opsTankedChk').checked;
+  }
+  function opsAutoOverwater(hrs, d, c) {
+    if (!(hrs > 0) || !opsIsFireFlight(d, c)) return 0;
+    return halfOverwater(hrs);
+  }
   function buildOpsEntry() {
     var d = dipState();
     d.fire = $('dipFire').value.trim(); d.site = $('dipSite').value.trim(); saveDip(d);
@@ -1919,6 +1973,7 @@
       longLine: bucket && hrs > 0, longLineHrs: bucket ? hrs : 0,
       tankedHrs: tanked ? hrs : 0, hooks: c.hooks, drops: c.drops,
       fire: !!d.fire || c.drops > 0 || bucket || tanked,
+      overwaterHrs: opsAutoOverwater(hrs, d, c), overwater: opsAutoOverwater(hrs, d, c) > 0,
       startHobbs: hobbsVal($('opsHobbsStart').value), endHobbs: hobbsVal($('opsHobbsEnd').value),
       altitudeFt: int($('fbAlt').value), fuelBurnRate: currentBurnRate(),
       remarks: opsRemarks(), syncedAt: '', dirty: true
@@ -1994,8 +2049,10 @@
     var rem = opsRemarks();
     if (rem) { var cur = $('fRemarks').value.trim(); $('fRemarks').value = cur ? cur + '\n' + rem : rem; }
     opsDraftPending = true;
+    owManual = false; owAutoApplied = false;
     refreshToggleUI();
     updateFormMissionState();
+    syncFormAutoOverwater();
     updateFormHobbsNote();
     toast('Loaded into Log Flight · adjust route, XC or Mountain, then Save Flight');
   }
@@ -2080,8 +2137,8 @@
     $('fHobbsStart').addEventListener('change', function () {
       if (!state.editingId && this.value !== '' && formTail()) setSavedHobbs(formTail(), this.value);
     });
-    ['fBucketChk', 'fTankedChk'].forEach(function (id) { $(id).addEventListener('change', updateFormMissionState); });
-    $('fTotal').addEventListener('input', updateFormMissionState);
+    ['fBucketChk', 'fTankedChk'].forEach(function (id) { $(id).addEventListener('change', function () { updateFormMissionState(); syncFormAutoOverwater(); }); });
+    $('fTotal').addEventListener('input', function () { updateFormMissionState(); syncFormAutoOverwater(); });
     renderOpsPreview();
   }
 
@@ -2156,7 +2213,9 @@
         refreshToggleUI();
       });
     });
-    ['fHoist', 'fFire', 'fAlaska', 'fCombat'].forEach(function (id) { $(id).addEventListener('change', refreshToggleUI); });
+    ['fHoist', 'fFire', 'fAlaska'].forEach(function (id) { $(id).addEventListener('change', function () { refreshToggleUI(); syncFormAutoOverwater(); }); });
+    $('fOverwater').addEventListener('change', function () { owManual = true; owAutoApplied = false; });
+    $('fOverwaterHrs').addEventListener('input', function () { owManual = true; owAutoApplied = false; });
     // If total time changes and a mission hours field still equals the old total, keep them matched.
     var lastTotal = '';
     $('fTotal').addEventListener('focus', function () { lastTotal = this.value; });
