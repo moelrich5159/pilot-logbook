@@ -92,6 +92,8 @@ input[type=checkbox]{width:26px;height:26px;min-height:0;accent-color:var(--ambe
 .entry .hrs{font-size:1.25rem;font-weight:800;text-align:right}
 .entry .tags{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
 .tag{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--bluebg);color:var(--blue)}
+.tag.mission{background:rgba(251,79,20,.16);color:#FB4F14;border:1px solid rgba(251,79,20,.45)}
+.spnotefield{margin-top:8px}
 .badge{font-size:.72rem;font-weight:800;padding:3px 8px;border-radius:999px;white-space:nowrap;align-self:start}
 .badge.synced{background:var(--greenbg);color:var(--green)}
 .badge.pending{background:var(--amberbg);color:var(--amber)}

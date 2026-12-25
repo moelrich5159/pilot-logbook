@@ -368,7 +368,6 @@
     var parts = [];
     if (b) parts.push('Long Line / Bucket ' + fmt(missionHrsFromCheck(true, total, 'bucket')) + ' hrs');
     if (t) parts.push('Tanked ' + fmt(missionHrsFromCheck(true, total, 'tanked')) + ' hrs');
-    $('fMissionState').textContent = parts.length ? 'Logs: ' + parts.join(' · ') : 'Neither checked = slick (nothing extra logged).';
     $('fBucketChk').closest('.missioncheck').classList.toggle('on', b);
     $('fTankedChk').closest('.missioncheck').classList.toggle('on', t);
   }
@@ -515,8 +514,8 @@
       if (e.night) tags.push('Night ' + fmt(e.night));
       if (e.nvg) tags.push('NVG ' + fmt(e.nvg));
       if (e.overwater) tags.push('Overwater ' + fmt(e.overwaterHrs));
-      if (e.longLine) tags.push('Long Line / Bucket ' + fmt(e.longLineHrs) + (e.lineLength ? ' (' + e.lineLength + ')' : ''));
-      if (e.tankedHrs) tags.push('Tanked ' + fmt(e.tankedHrs));
+      if (e.longLine || e.longLineHrs > 0) tags.push({ t: 'Long Line / Bucket ' + fmt(e.longLineHrs) + (e.lineLength ? ' (' + e.lineLength + ')' : ''), c: 'mission' });
+      if (e.tankedHrs > 0) tags.push({ t: 'Tanked ' + fmt(e.tankedHrs), c: 'mission' });
       if (e.hooks) tags.push('Hooks ' + e.hooks);
       if (e.drops) tags.push('Drops ' + e.drops);
       if (e.mountain) tags.push('Mountain ' + fmt(e.mountainHrs));
@@ -531,7 +530,7 @@
         '<div><div class="d">' + esc(e.date) + ' · ' + esc(e.aircraftType || '—') + (e.tail ? ' · ' + esc(e.tail) : '') + (isFW(e) ? ' · Fixed Wing' : '') + '</div>' +
         '<div class="meta">' + esc(e.route || '') + (e.remarks ? (e.route ? ' · ' : '') + esc(e.remarks) : '') + '</div></div>' +
         '<div><div class="hrs">' + fmt(e.totalHrs) + '</div><div style="text-align:right"><span class="badge ' + st + '">' + statusLabel(st) + '</span></div></div>' +
-        (tags.length ? '<div class="tags">' + tags.map(function (t) { return '<span class="tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
+        (tags.length ? '<div class="tags">' + tags.map(function (t) { return typeof t === 'string' ? '<span class="tag">' + esc(t) + '</span>' : '<span class="tag ' + t.c + '">' + esc(t.t) + '</span>'; }).join('') + '</div>' : '') +
         '</div>';
     }).join('');
   }
@@ -1216,14 +1215,14 @@
     });
     if (mode === 'split') {
       if (state.editingId) resetForm();
-      if (!splitRows.length) { splitRows = [newSplitRow(), newSplitRow()]; }
+      if (!splitRows.length) { splitRows = [newSplitRow('Ferry'), newSplitRow('Fire')]; }
       renderSplitRows();
     }
   }
-  function newSplitRow() { return { kind: 'Ferry', hrs: '', bucket: false, tanked: false, hooks: '', drops: '' }; }
+  function newSplitRow(kind) { return { kind: kind || 'Fire', hrs: '', bucket: false, tanked: false, hooks: '', drops: '', note: '' }; }
   function renderSplitRows() {
     var html = splitRows.map(function (r, i) {
-      var kinds = ['Ferry', 'Bucket', 'Tanked', 'Recon', 'Other'].map(function (k) {
+      var kinds = ['Ferry', 'Fire', 'Other', 'Recon'].map(function (k) {
         return '<option' + (k === r.kind ? ' selected' : '') + '>' + k + '</option>';
       }).join('');
       return '<div class="card sprow" data-i="' + i + '">' +
@@ -1233,11 +1232,11 @@
           '<label class="field"><span>Sortie Type</span><select class="spkind" data-i="' + i + '">' + kinds + '</select></label>' +
           '<label class="field"><span>Flight Time (hrs)</span><input type="number" class="sphrs" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.hrs) + '"></label>' +
         '</div>' +
+        '<label class="field spnotefield"><span>Note / custom sortie</span><input type="text" class="spnote" data-i="' + i + '" maxlength="120" placeholder="' + (r.kind === 'Other' ? 'Describe sortie\u2026' : 'Note / custom sortie (optional)') + '" value="' + esc(r.note || '') + '"></label>' +
         '<div class="missionchecks">' +
           '<label class="missioncheck' + (r.bucket ? ' on' : '') + '"><input type="checkbox" class="spbucket" data-i="' + i + '"' + (r.bucket ? ' checked' : '') + '><span>Long Line / Bucket</span></label>' +
           '<label class="missioncheck' + (r.tanked ? ' on' : '') + '"><input type="checkbox" class="sptanked" data-i="' + i + '"' + (r.tanked ? ' checked' : '') + '><span>Tanked</span></label>' +
         '</div>' +
-        '<p class="muted small missionstate">' + (r.bucket || r.tanked ? 'Logs: ' + [r.bucket ? 'Long Line / Bucket' : '', r.tanked ? 'Tanked' : ''].filter(Boolean).join(' · ') + (num(r.hrs) > 0 ? ' ' + fmt(num(r.hrs)) + ' hrs' : ' = full sortie time') : 'Neither checked = slick (nothing extra logged).') + '</p>' +
         '<div class="grid2">' +
           '<label class="field"><span>Total Hooks</span><input type="number" class="sphooks" data-i="' + i + '" inputmode="numeric" step="1" min="0" placeholder="0" value="' + esc(r.hooks) + '"></label>' +
           '<label class="field"><span>Drops</span><input type="number" class="spdrops" data-i="' + i + '" inputmode="numeric" step="1" min="0" placeholder="0" value="' + esc(r.drops) + '"></label>' +
@@ -1270,23 +1269,20 @@
     if (t.classList.contains('sphrs')) { splitRows[i].hrs = t.value; updateSplitRemain(); return; }
     else if (t.classList.contains('spbucket')) {
       splitRows[i].bucket = t.checked;
-      if (t.checked && (splitRows[i].kind === 'Ferry' || splitRows[i].kind === 'Tanked')) splitRows[i].kind = 'Bucket';
-      if (!t.checked && splitRows[i].kind === 'Bucket') splitRows[i].kind = splitRows[i].tanked ? 'Tanked' : 'Ferry';
       renderSplitRows(); return;
     }
     else if (t.classList.contains('sptanked')) {
       splitRows[i].tanked = t.checked;
-      if (t.checked && (splitRows[i].kind === 'Ferry' || splitRows[i].kind === 'Bucket')) splitRows[i].kind = 'Tanked';
-      if (!t.checked && splitRows[i].kind === 'Tanked') splitRows[i].kind = splitRows[i].bucket ? 'Bucket' : 'Ferry';
       renderSplitRows(); return;
     }
     else if (t.classList.contains('sphooks')) splitRows[i].hooks = t.value;
     else if (t.classList.contains('spdrops')) splitRows[i].drops = t.value;
+    else if (t.classList.contains('spnote')) { splitRows[i].note = t.value; return; }
     else if (t.classList.contains('spkind')) {
+      // Sortie Type never touches the Long Line / Bucket or Tanked checkboxes; those stay under the pilot's control.
       splitRows[i].kind = t.value;
-      if (t.value === 'Bucket') { splitRows[i].bucket = true; splitRows[i].tanked = false; renderSplitRows(); return; }
-      if (t.value === 'Tanked') { splitRows[i].tanked = true; splitRows[i].bucket = false; renderSplitRows(); return; }
-      if (t.value === 'Ferry' || t.value === 'Recon') { splitRows[i].bucket = false; splitRows[i].tanked = false; renderSplitRows(); return; }
+      var noteEl = t.closest('.sprow') && t.closest('.sprow').querySelector('.spnote');
+      if (noteEl) noteEl.placeholder = t.value === 'Other' ? 'Describe sortie\u2026' : 'Note / custom sortie (optional)';
     }
     updateSplitRemain();
   }
@@ -1325,13 +1321,14 @@
     used.forEach(function (r, i) {
       var hrs = num(r.hrs);
       var bucket = r.bucket ? hrs : 0, tanked = r.tanked ? hrs : 0;
+      var note = String(r.note || '').trim();
       var e = normalizeEntry({
         id: uid() + '-' + (i + 1),
         date: date, aircraftType: type, category: fw ? 'Fixed Wing' : 'Rotorcraft', tail: tail, route: route,
         totalHrs: hrs, pic: fw ? 0 : hrs, sic: 0,
         longLine: bucket > 0, longLineHrs: bucket, tankedHrs: tanked, hooks: int(r.hooks), drops: int(r.drops),
-        fire: bucket > 0 || tanked > 0 || int(r.drops) > 0,
-        remarks: 'Sortie ' + (i + 1) + ' of ' + n + ' \u00b7 ' + r.kind + ' \u00b7 day total ' + fmt(day),
+        fire: r.kind === 'Fire' || bucket > 0 || tanked > 0 || int(r.drops) > 0,
+        remarks: 'Sortie ' + (i + 1) + ' of ' + n + ' \u00b7 ' + r.kind + (note ? ' \u00b7 ' + note : '') + ' \u00b7 day total ' + fmt(day),
         syncedAt: '', dirty: true
       });
       applyMissionExternalLoad(e);
@@ -1862,7 +1859,6 @@
     var parts = [];
     if (b) parts.push('Long Line / Bucket' + hrs);
     if (t) parts.push('Tanked' + hrs);
-    $('opsMissionState').textContent = parts.length ? 'Logs: ' + parts.join(' · ') : 'Neither checked = slick (nothing extra logged).';
     $('opsBucketChk').closest('.missioncheck').classList.toggle('on', b);
     $('opsTankedChk').closest('.missioncheck').classList.toggle('on', t);
   }
@@ -2113,7 +2109,7 @@
     $('spRows').addEventListener('input', onSplitInput);
     $('spRows').addEventListener('change', onSplitInput);
     $('spRows').addEventListener('click', onSplitClick);
-    $('spAddBtn').addEventListener('click', function () { splitRows.push(newSplitRow()); renderSplitRows(); });
+    $('spAddBtn').addEventListener('click', function () { splitRows.push(newSplitRow('Fire')); renderSplitRows(); });
     $('spSaveBtn').addEventListener('click', saveSplit);
     initFuel();
     initDip();

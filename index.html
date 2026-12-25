@@ -95,12 +95,10 @@
           <label class="missioncheck"><input type="checkbox" id="fBucketChk"><span>Long Line / Bucket</span></label>
           <label class="missioncheck"><input type="checkbox" id="fTankedChk"><span>Tanked</span></label>
         </div>
-        <p class="muted small missionstate" id="fMissionState">Neither checked = slick (nothing extra logged).</p>
         <div class="grid2">
           <label class="field"><span>Total Hooks</span><input type="number" id="fHooks" inputmode="numeric" step="1" min="0" placeholder="0"></label>
           <label class="field"><span>Drops per Sortie</span><input type="number" id="fDrops" inputmode="numeric" step="1" min="0" placeholder="0"></label>
         </div>
-        <p class="muted small firehint">Checked = the full flight time is logged as Long Line / Bucket (Vertical Reference + External Load) or Tanked (External Load, on top of the 150.0 carry-over).</p>
       </div>
 
       <details class="card morefields singleonly" id="moreFields">
@@ -348,7 +346,6 @@
         <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
         <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
       </div>
-      <p class="muted small missionstate" id="opsMissionState">Neither checked = slick (nothing extra logged).</p>
       <div class="dipcount" id="dipCount">0</div>
       <div class="muted small center">Dips &amp; Drops this sortie · <span id="dipHookCount">0</span> hooks</div>
       <button type="button" class="btn dipbtn" id="dipAddBtn">+1 DIP &amp; DROP</button>
