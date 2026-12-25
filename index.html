@@ -244,29 +244,6 @@
     <div class="viewhead"><h2 id="fuelTitle">Flight Ops</h2><span class="offlinepill">OFFLINE OK</span></div>
     <button type="button" class="btn gpsconvopen" id="gpsConvertBtn">&#8853; GPS Convert <span>Garmin &amp; ForeFlight formats</span></button>
 
-    <!-- TOP: Compact Aircraft & Tail strip -->
-    <div class="card opsstrip" id="opsAircraftCard">
-      <div class="opsstriprow">
-        <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
-        <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
-        <div class="ftpills hidden" id="opsFtPill" aria-live="polite"><span class="l">Flight Time</span><strong id="opsFlightTime">&mdash;</strong><span class="u">hrs</span></div>
-      </div>
-      <div class="hidden" id="opsCustomTypeRow">
-        <div class="inline">
-          <input type="text" id="opsCustomTypeInput" placeholder="New aircraft type">
-          <button type="button" class="btn small" id="opsAddCustomTypeBtn">Add</button>
-        </div>
-      </div>
-      <div class="hidden" id="opsNewTailRow">
-        <div class="inline">
-          <input type="text" id="opsNewTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
-          <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
-        </div>
-      </div>
-      <input type="hidden" id="opsHobbsStart">
-      <input type="hidden" id="opsHobbsEnd">
-    </div>
-
     <!-- PHASE 1: PRE-FLIGHT (disappearing checklist) -->
     <div class="card phasecard" id="preflightCard">
       <div class="phasehead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 7</span></div>
@@ -437,6 +414,30 @@
         <div class="ckrow" data-ck="closeout" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Flight Closeout</span></div>
       </div>
     </div>
+
+    <!-- BOTTOM: Aircraft & Tail strip (out of the way while flying) -->
+    <div class="card opsstrip" id="opsAircraftCard">
+      <div class="opsstriprow">
+        <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
+        <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
+        <div class="ftpills hidden" id="opsFtPill" aria-live="polite"><span class="l">Flight Time</span><strong id="opsFlightTime">&mdash;</strong><span class="u">hrs</span></div>
+      </div>
+      <div class="hidden" id="opsCustomTypeRow">
+        <div class="inline">
+          <input type="text" id="opsCustomTypeInput" placeholder="New aircraft type">
+          <button type="button" class="btn small" id="opsAddCustomTypeBtn">Add</button>
+        </div>
+      </div>
+      <div class="hidden" id="opsNewTailRow">
+        <div class="inline">
+          <input type="text" id="opsNewTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
+          <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
+        </div>
+      </div>
+      <input type="hidden" id="opsHobbsStart">
+      <input type="hidden" id="opsHobbsEnd">
+    </div>
+
 
     <!-- Log This Flight -->
     <div class="card" id="opsLogCard">
