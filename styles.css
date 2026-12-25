@@ -173,3 +173,16 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-tem
 
 .seedbanner{max-width:980px;margin:10px auto 0;padding:10px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--amberbg);border:1px solid #FB4F14;border-radius:12px;font-size:.92rem}
 .seedbanner .btn{flex:none}
+
+.rollstrip{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:8px 0 12px}
+.rolltile{background:#0A192F;color:#fff;border:1px solid #000;border-top:3px solid #FB4F14;border-radius:12px;padding:8px 4px;text-align:center;min-width:0}
+.rolltile .v{font-weight:800;font-size:1.02rem;line-height:1.15;color:#fff}
+.rolltile .l{font-size:.68rem;font-weight:700;color:#FB4F14;margin-top:2px}
+.rolltile .d{font-size:.58rem;color:#cbd5e1;margin-top:2px;line-height:1.15}
+#rollingTable th,#rollingTable td{white-space:nowrap}
+@media (max-width:420px){.rolltile .v{font-size:.86rem}.rolltile .l{font-size:.62rem}}
+
+.rollblock{margin-top:10px}
+.rollblocktitle{font-weight:800;color:#FB4F14;margin:0 0 4px}
+.rollblock table{width:100%}
+.rollblock td:last-child{text-align:right;font-weight:700}

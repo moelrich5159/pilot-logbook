@@ -498,6 +498,74 @@
     state.entries.forEach(function (e) { var k = e.aircraftType || 'Other'; (map[k] = map[k] || []).push(e); });
     return Object.keys(map).map(function (k) { var t = computeTotals(map[k]); t.type = k; return t; });
   }
+
+  function shiftISO(iso, days) {
+    var p = String(iso || '').split('-');
+    var d = new Date(+p[0], (+p[1]) - 1, +p[2]);
+    d.setDate(d.getDate() + days);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function rollingWindow(days) {
+    var end = todayISO();
+    var start = shiftISO(end, -days);
+    var list = state.entries.filter(function (e) { return e.date && e.date >= start && e.date <= end; });
+    var t = computeTotals(list);
+    t.start = start;
+    t.end = end;
+    t.days = days;
+    t.instrument = t.actualInst + t.simInst;
+    t.landings = t.dayLdg + t.nightLdg;
+    return t;
+  }
+  function renderRolling() {
+    var strip = $('rollStrip');
+    var table = $('rollingTable');
+    if (!strip || !table) return;
+    var all = computeTotals(state.entries);
+    var w30 = rollingWindow(30);
+    var w90 = rollingWindow(90);
+    var w365 = rollingWindow(365);
+    var tiles = [
+      ['Total', fmt(all.total), 'All time'],
+      ['PIC', fmt(all.pic), 'All time'],
+      ['30-Day', fmt(w30.total), w30.start + ' to ' + w30.end],
+      ['90-Day', fmt(w90.total), w90.start + ' to ' + w90.end],
+      ['Annual', fmt(w365.total), w365.start + ' to ' + w365.end]
+    ];
+    strip.innerHTML = tiles.map(function (k) {
+      return '<div class="rolltile"><div class="v">' + k[1] + '</div><div class="l">' + esc(k[0]) + '</div><div class="d">' + esc(k[2]) + '</div></div>';
+    }).join('');
+    var cols = [
+      ['Last 30 Days', w30],
+      ['Last 90 Days', w90],
+      ['Annual (365 Days)', w365]
+    ];
+    var rows = [
+      ['Window', function (t) { return t.start + ' to ' + t.end; }],
+      ['Total', function (t) { return fmt(t.total); }],
+      ['PIC', function (t) { return fmt(t.pic); }],
+      ['Night', function (t) { return fmt(t.night); }],
+      ['NVG', function (t) { return fmt(t.nvg); }],
+      ['Instrument', function (t) { return fmt(t.instrument); }],
+      ['XC', function (t) { return fmt(t.xc); }],
+      ['Mountain', function (t) { return fmt(t.mountainHrs); }],
+      ['Combat', function (t) { return fmt(t.combatHrs); }],
+      ['Landings', function (t) { return String(t.landings); }],
+      ['Flights', function (t) { return String(t.flights); }]
+    ];
+    var html = '';
+    cols.forEach(function (c) {
+      html += '<div class="rollblock"><div class="rollblocktitle">' + esc(c[0]) + '</div><table class="data"><tbody>';
+      rows.forEach(function (r) {
+        html += '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1](c[1])) + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
+    });
+    table.outerHTML = '<div id="rollingTable">' + html + '</div>';
+    var note = $('rollingNote');
+    if (note) note.textContent = 'Sliding windows from ' + todayISO() + ', for experience-report questionnaires.';
+  }
+
   function renderTotals() {
     var t = computeTotals(state.entries);
     var kpis = [
@@ -519,6 +587,7 @@
     });
     html += '<tr class="total"><td>Total</td><td>' + fmt(t.total) + '</td><td>' + fmt(t.pic) + '</td><td>' + fmt(t.sic) + '</td><td>' + fmt(t.xc) + '</td><td>' + fmt(t.nvg) + '</td><td>' + fmt(t.mountainHrs) + '</td><td>' + fmt(t.longLineHrs) + '</td><td>' + fmt(t.overwaterHrs) + '</td><td>' + t.flights + '</td></tr></tbody>';
     $('typeTable').innerHTML = html;
+    renderRolling();
     buildPrint();
   }
 
@@ -758,7 +827,7 @@
     else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
     else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
     var n = state.entries.length;
-    $('headerSub').textContent = n + ' flight' + (n === 1 ? '' : 's') + ' · ' + fmt(computeTotals(state.entries).total) + ' hrs · ' + (navigator.onLine ? 'online' : 'offline');
+    $('headerSub').textContent = (navigator.onLine ? 'Online' : 'Offline') + ' · saved on this device';
   }
   function readSettingsForm() {
     state.settings.sheetUrl = $('sSheetUrl').value.trim();
@@ -1133,6 +1202,14 @@
       window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); });
     }
     if (syncConfigured() && state.settings.autoSync && navigator.onLine && (pendingEntries().length || state.deleted.length)) syncPending(true);
+    var rollingDay = todayISO();
+    setInterval(function () {
+      var now = todayISO();
+      if (now !== rollingDay) { rollingDay = now; if (state.view === 'totals') renderTotals(); }
+    }, 60000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && state.view === 'totals') renderTotals();
+    });
     autoLoadSeedIfEmpty();
   }
 
