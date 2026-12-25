@@ -1843,8 +1843,10 @@
   }
 
   // One-time baseline update: ensure reconciled carry-over hours (Overwater 40.0,
-  // Vertical Reference 6.4, External Load 150.0, SIC 153.0) are backfilled on devices
-  // that already had an older localStorage seed loaded.
+  // Vertical Reference 6.4, External Load 150.0, SIC 153.0) and civilian fire 50%
+  // Overwater hours (41 fire flights, ferries excluded -> 134.6 total Overwater)
+  // are backfilled on devices that already had an older localStorage seed loaded.
+  var CIV_FIRE_OW_50 = {"CIV-P2-R2":3.2,"CIV-P2-R3":2.2,"CIV-P2-R4":3.3,"CIV-P2-R5":3.0,"CIV-P2-R6":0.4,"CIV-P2-R7":3.1,"CIV-P2-R8":3.5,"CIV-P2-R9":1.0,"CIV-P2-R10":0.9,"CIV-P3-R1":2.1,"CIV-P3-R2":2.6,"CIV-P3-R3":1.1,"CIV-P3-R4":3.7,"CIV-P3-R5":3.5,"CIV-P3-R6":3.5,"CIV-P3-R7":1.1,"CIV-P3-R8":1.1,"CIV-P3-R9":3.0,"CIV-P3-R10":3.9,"CIV-P4-R3":2.0,"CIV-P4-R4":2.0,"CIV-P4-R5":1.1,"CIV-P4-R7":1.7,"CIV-P5-R8":1.1,"CIV-P5-R9":4.0,"CIV-P5-R10":1.0,"CIV-P5-R12":2.1,"CIV-P6-R3":1.2,"CIV-P6-R4":3.0,"CIV-P6-R5":3.2,"CIV-P6-R6":3.4,"CIV-P6-R7":2.2,"CIV-P6-R8":3.2,"CIV-P6-R9":2.1,"CIV-P6-R10":3.0,"CIV-P6-R11":4.0,"CIV-P6-R12":0.4,"CIV-P6-R13":2.8,"CIV-P7-R1":2.2,"CIV-P7-R2":1.1,"CIV-P7-R3":1.6};
   function migrateExternalLoadBaseline() {
     var changed = false;
     state.entries.forEach(function (e) {
@@ -1861,6 +1863,12 @@
       }
       if (e.id === 'MIL-BASE-FWD' && !((e.sic || 0) >= 153)) {
         e.sic = 153; e.dirty = true; changed = true;
+      }
+      if (Object.prototype.hasOwnProperty.call(CIV_FIRE_OW_50, e.id)) {
+        var wantOw = CIV_FIRE_OW_50[e.id];
+        if (!((e.overwaterHrs || 0) >= wantOw - 0.01)) {
+          e.overwaterHrs = wantOw; e.overwater = true; e.fire = true; e.dirty = true; changed = true;
+        }
       }
     });
     if (changed) persistEntries();
