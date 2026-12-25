@@ -12,7 +12,9 @@
     types: 'hlog.customTypes.v1',
     theme: 'hlog.theme.v1',
     tails: 'hlog.tails.v1',
-    lastTail: 'hlog.lastTail.v1'
+    lastTail: 'hlog.lastTail.v1',
+    hobbs: 'hlog.tailHobbs.v1',
+    ops: 'hlog.opsFlight.v1'
   };
   var BASE_TYPES = ['S-70', 'UH-60', 'Bell 206', 'Bell 205'];
   var CSV_HEADERS = ['Entry ID', 'Date', 'Aircraft Type', 'Tail / Reg', 'Route', 'Total Hrs', 'PIC', 'SIC',
@@ -20,7 +22,7 @@
     'Overwater', 'Overwater Hrs', 'Long Line / Vert Ref', 'Long Line Hrs', 'Line Length',
     'Mountain / High-DA', 'Mountain Hrs', 'External Load', 'External Load Hrs', 'Hoist',
     'Fire / Suppression', 'Alaska', 'Combat', 'Remarks', 'Synced At', 'Category',
-    'Long Line / Bucket', 'Tanked', 'Total Hooks', 'Drops'];
+    'Long Line / Bucket', 'Tanked', 'Total Hooks', 'Drops', 'Start Hobbs', 'End Hobbs'];
   var FILTERS = ['All', 'S-70', 'Bell 206', 'Bell 205', 'Fixed Wing', 'Overwater', 'Long Line', 'Mountain', 'NVG', 'XC', 'Alaska', 'Unsynced'];
 
   var state = {
@@ -90,8 +92,18 @@
     return s;
   }
   var toastTimer;
-  function toast(msg) {
-    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+  var toastActionFn = null;
+  function toast(msg, action) {
+    var t = $('toast');
+    $('toastMsg').textContent = msg;
+    var ab = $('toastAction');
+    if (action) {
+      ab.textContent = action.label; ab.classList.remove('hidden'); toastActionFn = action.fn;
+      t.classList.add('actionable');
+    } else {
+      ab.classList.add('hidden'); toastActionFn = null; t.classList.remove('actionable');
+    }
+    t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800);
   }
   function download(filename, text, mime) {
@@ -124,6 +136,8 @@
       hoist: bool(e.hoist), fire: bool(e.fire), alaska: bool(e.alaska), combat: bool(e.combat),
       combatHrs: num(e.combatHrs),
       tankedHrs: num(e.tankedHrs), hooks: int(e.hooks), drops: int(e.drops),
+      startHobbs: hobbsVal(e.startHobbs), endHobbs: hobbsVal(e.endHobbs),
+      altitudeFt: int(e.altitudeFt), fuelBurnRate: int(e.fuelBurnRate),
       remarks: String(e.remarks || ''),
       syncedAt: e.syncedAt ? String(e.syncedAt) : '',
       dirty: e.dirty === undefined ? true : !!e.dirty,
@@ -141,6 +155,13 @@
     if (o.combatHrs > 0) o.combat = true;
     return o;
   }
+  // Hobbs readings keep one decimal; blank stays blank.
+  function hobbsVal(v) {
+    if (v === '' || v === null || v === undefined) return '';
+    var n = parseFloat(String(v).replace(',', '.'));
+    return isNaN(n) ? '' : Math.round(n * 10) / 10;
+  }
+  function hobbsStr(v) { return v === '' || v === null || v === undefined ? '' : fmt(v); }
   function normCategory(v) {
     if (v === true) return 'Fixed Wing';
     var s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();
@@ -172,7 +193,8 @@
     if (v === 'totals') renderTotals();
     if (v === 'backup') renderBackup();
     if (v === 'limits') renderLimits();
-    if (v === 'fuel') { renderFuel(); startFuelTicker(); renderDip(); }
+    if (v === 'fuel') { renderFuel(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsPreview(); }
+    if (v === 'log' && !state.editingId && $('fHobbsEnd').value === '') prefillFormHobbs();
     window.scrollTo(0, 0);
   }
 
@@ -183,8 +205,8 @@
     state.entries.forEach(function (e) { if (e.aircraftType && list.indexOf(e.aircraftType) < 0) list.push(e.aircraftType); });
     return list;
   }
-  function renderTypeSelect(selected) {
-    var sel = $('fType');
+  function renderTypeSelect(selected, selId) {
+    var sel = $(selId || 'fType');
     var cur = selected || sel.value || 'S-70';
     var html = allTypes().map(function (t) { return '<option value="' + esc(t) + '">' + esc(t) + '</option>'; }).join('');
     html += '<option value="__custom">+ Add Custom Type</option>';
@@ -219,8 +241,9 @@
     });
     if (changed) save(LS.tails, state.tails);
   }
-  function renderTailSelect(selected) {
-    var sel = $('fTail');
+  function renderTailSelect(selected, selId, newRowId) {
+    var sel = $(selId || 'fTail');
+    var newRow = $(newRowId || 'newTailRow');
     var tails = allTails();
     var cur = selected === undefined ? sel.value : selected;
     if (cur === undefined || cur === null) cur = '';
@@ -234,7 +257,11 @@
     if (!tails.length) cur = '__new';
     else if (!cur || (cur !== '__new' && tails.indexOf(cur) < 0)) cur = tails[0];
     sel.value = cur;
-    $('newTailRow').classList.toggle('hidden', cur !== '__new');
+    newRow.classList.toggle('hidden', cur !== '__new');
+  }
+  function renderAllTailSelects() {
+    renderTailSelect();
+    if ($('opsTail')) renderOpsAircraft();
   }
   // Tail chosen on the form: from the dropdown, or the inline new-tail input.
   function formTail() {
@@ -248,6 +275,8 @@
     rememberTail(t, true);
     $('newTailInput').value = '';
     renderTailSelect(t);
+    if (!state.editingId) prefillFormHobbs();
+    if ($('opsTail')) { renderOpsAircraft(undefined, t); opsTailChanged(); }
     toast('Tail ' + t + ' saved');
   }
 
@@ -281,6 +310,11 @@
     refreshToggleUI();
     $('newTailInput').value = '';
     renderTailSelect(state.lastTail || undefined);
+    formOrig = null;
+    $('fBucketChk').checked = false; $('fTankedChk').checked = false;
+    $('fHobbsStart').value = ''; $('fHobbsEnd').value = '';
+    prefillFormHobbs();
+    updateFormMissionState();
   }
   function setVal(id, v) { $(id).value = (v === 0 || v) ? v : ''; }
   function loadEntryIntoForm(e) {
@@ -301,8 +335,14 @@
     $('fExternalLoad').checked = e.externalLoad; setVal('fExternalLoadHrs', e.externalLoadHrs || '');
     $('fHoist').checked = e.hoist; $('fFire').checked = e.fire; $('fAlaska').checked = e.alaska; $('fCombat').checked = e.combat;
     $('fRemarks').value = e.remarks;
-    setVal('fBucketHrs', e.longLineHrs || '');
-    setVal('fTankedHrs', e.tankedHrs || '');
+    $('fBucketChk').checked = (e.longLineHrs || 0) > 0;
+    $('fTankedChk').checked = (e.tankedHrs || 0) > 0;
+    formOrig = { longLineHrs: e.longLineHrs || 0, tankedHrs: e.tankedHrs || 0, totalHrs: e.totalHrs || 0,
+      bucket: (e.longLineHrs || 0) > 0, tanked: (e.tankedHrs || 0) > 0, startHobbs: e.startHobbs, endHobbs: e.endHobbs,
+      altitudeFt: e.altitudeFt || 0, fuelBurnRate: e.fuelBurnRate || 0 };
+    $('fHobbsStart').value = hobbsStr(e.startHobbs); $('fHobbsEnd').value = hobbsStr(e.endHobbs);
+    updateFormHobbsNote();
+    updateFormMissionState();
     setVal('fHooks', e.hooks || '');
     setVal('fDrops', e.drops || '');
     if (state.logMode === 'split') setLogMode('single');
@@ -312,6 +352,25 @@
     $('cancelEditBtn').classList.remove('hidden');
     refreshToggleUI();
     showView('log');
+  }
+  var formOrig = null;
+  // Checkbox missions: checked = the full flight time. Editing an older entry whose bucket/tanked hours were
+  // only part of the flight keeps those partial hours unless the flight time itself changes.
+  function missionHrsFromCheck(checked, total, kind) {
+    if (!checked) return 0;
+    if (state.editingId && formOrig && formOrig[kind] && formOrig[kind === 'bucket' ? 'longLineHrs' : 'tankedHrs'] > 0 &&
+        formOrig[kind === 'bucket' ? 'longLineHrs' : 'tankedHrs'] < formOrig.totalHrs - 0.05 && Math.abs(total - formOrig.totalHrs) < 0.05) return formOrig[kind === 'bucket' ? 'longLineHrs' : 'tankedHrs'];
+    return total;
+  }
+  function updateFormMissionState() {
+    var b = $('fBucketChk').checked, t = $('fTankedChk').checked;
+    var total = num($('fTotal').value);
+    var parts = [];
+    if (b) parts.push('Long Line / Bucket ' + fmt(missionHrsFromCheck(true, total, 'bucket')) + ' hrs');
+    if (t) parts.push('Tanked ' + fmt(missionHrsFromCheck(true, total, 'tanked')) + ' hrs');
+    $('fMissionState').textContent = parts.length ? 'Logs: ' + parts.join(' · ') : 'Neither checked = slick (nothing extra logged).';
+    $('fBucketChk').closest('.missioncheck').classList.toggle('on', b);
+    $('fTankedChk').closest('.missioncheck').classList.toggle('on', t);
   }
   function readForm() {
     var type = $('fType').value;
@@ -328,13 +387,14 @@
       simInst: num($('fSimInst').value), mtp: num($('fMtp').value),
       dayLdg: int($('fDayLdg').value), nightLdg: int($('fNightLdg').value),
       overwater: $('fOverwater').checked, overwaterHrs: $('fOverwater').checked ? num($('fOverwaterHrs').value) : 0,
-      longLine: $('fLongLine').checked || num($('fBucketHrs').value) > 0,
-      longLineHrs: num($('fBucketHrs').value) > 0 ? num($('fBucketHrs').value) : ($('fLongLine').checked ? num($('fLongLineHrs').value) : 0),
+      longLine: $('fBucketChk').checked,
+      longLineHrs: missionHrsFromCheck($('fBucketChk').checked, num($('fTotal').value), 'bucket'),
       lineLength: $('fLongLine').checked ? $('fLineLength').value : '',
       mountain: $('fMountain').checked, mountainHrs: $('fMountain').checked ? num($('fMountainHrs').value) : 0,
       externalLoad: $('fExternalLoad').checked, externalLoadHrs: $('fExternalLoad').checked ? num($('fExternalLoadHrs').value) : 0,
       hoist: $('fHoist').checked, fire: $('fFire').checked, alaska: $('fAlaska').checked, combat: $('fCombat').checked,
-      tankedHrs: num($('fTankedHrs').value), hooks: int($('fHooks').value), drops: int($('fDrops').value),
+      tankedHrs: missionHrsFromCheck($('fTankedChk').checked, num($('fTotal').value), 'tanked'), hooks: int($('fHooks').value), drops: int($('fDrops').value),
+      startHobbs: hobbsVal($('fHobbsStart').value), endHobbs: hobbsVal($('fHobbsEnd').value),
       remarks: $('fRemarks').value.trim(),
       dirty: true,
       updatedAt: nowISO()
@@ -344,6 +404,7 @@
       var prev = state.entries.find(function (x) { return x.id === state.editingId; });
       if (prev && prev.combatHrs > 0 && e.combat) e.combatHrs = prev.combatHrs;
     }
+    if (state.editingId && formOrig) { e.altitudeFt = formOrig.altitudeFt; e.fuelBurnRate = formOrig.fuelBurnRate; }
     // Fast fire logging: a new rotorcraft sortie with PIC and SIC left blank is logged as PIC.
     if (!state.editingId && !e.pic && !e.sic && e.totalHrs > 0 && e.category !== 'Fixed Wing') e.pic = e.totalHrs;
     applyMissionExternalLoad(e);
@@ -353,6 +414,7 @@
   function applyMissionExternalLoad(e) {
     if (e.id === 'MIL-BASE-UH60') return e;
     var mission = Math.round(((e.longLineHrs || 0) + (e.tankedHrs || 0)) * 10) / 10;
+    if (e.totalHrs > 0 && mission > e.totalHrs) mission = e.totalHrs; // both boxes checked: never more than the flight
     if (mission > (e.externalLoadHrs || 0)) { e.externalLoadHrs = mission; e.externalLoad = true; }
     return e;
   }
@@ -392,7 +454,11 @@
     sortEntries();
     persistEntries();
     rememberTail(e.tail, true);
+    rollTailHobbs(e.tail, e.endHobbs !== '' ? e.endHobbs : e.startHobbs);
+    var fromOps = opsDraftPending;
+    opsDraftPending = false;
     resetForm();
+    if (fromOps) clearOpsSortieAfterLog(e);
     updateSyncPill();
     var msg = (wasEdit ? 'Flight updated' : 'Flight saved') + ' · ' + fmt(e.totalHrs) + ' hrs ' + e.aircraftType;
     if (syncConfigured() && state.settings.autoSync && navigator.onLine) {
@@ -482,7 +548,9 @@
       ['Long Line / Vert Ref', e.longLine ? 'Yes · ' + fmt(e.longLineHrs) + (e.lineLength ? ' · ' + e.lineLength : '') : 'No'],
       ['Mountain / High-DA', e.mountain ? 'Yes · ' + fmt(e.mountainHrs) : 'No'],
       ['External Load', e.externalLoad ? 'Yes · ' + fmt(e.externalLoadHrs) : 'No'],
-      ['Tanked', fmt(e.tankedHrs || 0)], ['Total Hooks', String(e.hooks || 0)], ['Drops', String(e.drops || 0)],
+      ['Long Line / Bucket', fmt(e.longLineHrs || 0)], ['Tanked', fmt(e.tankedHrs || 0)], ['Total Hooks', String(e.hooks || 0)], ['Drops', String(e.drops || 0)],
+      ['Start Hobbs', e.startHobbs === '' ? '—' : hobbsStr(e.startHobbs)], ['End Hobbs', e.endHobbs === '' ? '—' : hobbsStr(e.endHobbs)],
+      ['Altitude', e.altitudeFt ? e.altitudeFt.toLocaleString() + ' ft' : '—'], ['Fuel Burn', e.fuelBurnRate ? e.fuelBurnRate.toLocaleString() + ' lbs/hr' : '—'],
       ['Hoist', e.hoist ? 'Yes' : 'No'], ['Fire / Suppression', e.fire ? 'Yes' : 'No'],
       ['Alaska', e.alaska ? 'Yes' : 'No'], ['Combat', e.combat ? 'Yes' : 'No'],
       ['Sync', statusLabel(entryStatus(e)) + (e.syncedAt ? ' · ' + e.syncedAt : '')], ['Entry ID', e.id]
@@ -510,7 +578,9 @@
   function extLoadOf(e) {
     var base = e.externalLoadHrs || 0;
     if (e.id === 'MIL-BASE-UH60') return base;
-    return Math.max(base, Math.round(((e.longLineHrs || 0) + (e.tankedHrs || 0)) * 10) / 10);
+    var m = Math.round(((e.longLineHrs || 0) + (e.tankedHrs || 0)) * 10) / 10;
+    if (e.totalHrs > 0 && m > e.totalHrs) m = e.totalHrs;
+    return Math.max(base, m);
   }
   function computeTotals(list) {
     var t = { total: 0, pic: 0, sic: 0, xc: 0, night: 0, nvg: 0, actualInst: 0, simInst: 0, mtp: 0, dayLdg: 0, nightLdg: 0,
@@ -778,13 +848,13 @@
       e.mountain ? 'TRUE' : 'FALSE', fmt(e.mountainHrs), e.externalLoad ? 'TRUE' : 'FALSE', fmt(e.externalLoadHrs),
       e.hoist ? 'TRUE' : 'FALSE', e.fire ? 'TRUE' : 'FALSE', e.alaska ? 'TRUE' : 'FALSE', (e.combatHrs > 0 ? fmt(e.combatHrs) : (e.combat ? 'TRUE' : 'FALSE')),
       e.remarks, e.syncedAt || '', e.category || 'Rotorcraft',
-      fmt(e.longLineHrs), fmt(e.tankedHrs || 0), e.hooks || 0, e.drops || 0];
+      fmt(e.longLineHrs), fmt(e.tankedHrs || 0), e.hooks || 0, e.drops || 0, hobbsStr(e.startHobbs), hobbsStr(e.endHobbs)];
   }
   function exportCsv() {
     var lines = [CSV_HEADERS.map(csvCell).join(',')];
     state.entries.forEach(function (e) { lines.push(entryToCsvRow(e).map(csvCell).join(',')); });
     download('helicopter-logbook-' + todayISO() + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
-    ioStatus('CSV exported (' + state.entries.length + ' entries, 36 columns).', 'ok');
+    ioStatus('CSV exported (' + state.entries.length + ' entries, 38 columns).', 'ok');
   }
   function exportJson() {
     var data = { app: 'Helicopter Digital Logbook', version: 1, exportedAt: nowISO(), entries: state.entries, deletedIds: state.deleted, customTypes: state.customTypes };
@@ -820,7 +890,8 @@
     'line length': 'lineLength', 'mountain / high-da': 'mountain', 'mountain': 'mountain', 'mountain hrs': 'mountainHrs',
     'external load': 'externalLoad', 'external load hrs': 'externalLoadHrs', 'hoist': 'hoist', 'fire / suppression': 'fire', 'fire': 'fire',
     'alaska': 'alaska', 'combat': 'combat', 'remarks': 'remarks', 'remarks / mission notes': 'remarks', 'synced at': 'syncedAt', 'category': 'category', 'aircraft category': 'category',
-    'long line / bucket': 'bucketHrs', 'tanked': 'tankedHrs', 'tanked hrs': 'tankedHrs', 'total hooks': 'hooks', 'hooks': 'hooks', 'drops': 'drops', 'drops per sortie': 'drops'
+    'long line / bucket': 'bucketHrs', 'tanked': 'tankedHrs', 'tanked hrs': 'tankedHrs', 'total hooks': 'hooks', 'hooks': 'hooks', 'drops': 'drops', 'drops per sortie': 'drops',
+    'start hobbs': 'startHobbs', 'hobbs start': 'startHobbs', 'end hobbs': 'endHobbs', 'hobbs end': 'endHobbs', 'ending hobbs': 'endHobbs'
   };
   function csvToEntries(text) {
     var rows = parseCsv(text);
@@ -1007,7 +1078,14 @@
           var idx = state.entries.findIndex(function (x) { return x.id === e.id; });
           if (idx < 0) { state.entries.push(e); added++; }
           else if (state.entries[idx].dirty) kept++;
-          else { state.entries[idx] = e; updated++; }
+          else {
+            var loc = state.entries[idx];
+            if (e.startHobbs === '' && loc.startHobbs !== '' && loc.startHobbs !== undefined) e.startHobbs = loc.startHobbs;
+            if (e.endHobbs === '' && loc.endHobbs !== '' && loc.endHobbs !== undefined) e.endHobbs = loc.endHobbs;
+            if (!e.altitudeFt && loc.altitudeFt) e.altitudeFt = loc.altitudeFt;
+            if (!e.fuelBurnRate && loc.fuelBurnRate) e.fuelBurnRate = loc.fuelBurnRate;
+            state.entries[idx] = e; updated++;
+          }
         });
         // Entries that were synced before but no longer exist in the sheet were deleted elsewhere.
         var removed = 0;
@@ -1142,7 +1220,7 @@
       renderSplitRows();
     }
   }
-  function newSplitRow() { return { kind: 'Ferry', hrs: '', bucket: '', tanked: '', hooks: '', drops: '' }; }
+  function newSplitRow() { return { kind: 'Ferry', hrs: '', bucket: false, tanked: false, hooks: '', drops: '' }; }
   function renderSplitRows() {
     var html = splitRows.map(function (r, i) {
       var kinds = ['Ferry', 'Bucket', 'Tanked', 'Recon', 'Other'].map(function (k) {
@@ -1155,11 +1233,11 @@
           '<label class="field"><span>Sortie Type</span><select class="spkind" data-i="' + i + '">' + kinds + '</select></label>' +
           '<label class="field"><span>Flight Time (hrs)</span><input type="number" class="sphrs" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.hrs) + '"></label>' +
         '</div>' +
-        '<div class="grid2">' +
-          '<label class="field"><span>Long Line / Bucket (hrs)</span><input type="number" class="spbucket" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.bucket) + '"></label>' +
-          '<label class="field"><span>Tanked (hrs)</span><input type="number" class="sptanked" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.tanked) + '"></label>' +
+        '<div class="missionchecks">' +
+          '<label class="missioncheck' + (r.bucket ? ' on' : '') + '"><input type="checkbox" class="spbucket" data-i="' + i + '"' + (r.bucket ? ' checked' : '') + '><span>Long Line / Bucket</span></label>' +
+          '<label class="missioncheck' + (r.tanked ? ' on' : '') + '"><input type="checkbox" class="sptanked" data-i="' + i + '"' + (r.tanked ? ' checked' : '') + '><span>Tanked</span></label>' +
         '</div>' +
-        '<div class="spcopy"><button type="button" class="btn small spcopybucket" data-i="' + i + '">Bucket = Flight Time</button><button type="button" class="btn small spcopytanked" data-i="' + i + '">Tanked = Flight Time</button></div>' +
+        '<p class="muted small missionstate">' + (r.bucket || r.tanked ? 'Logs: ' + [r.bucket ? 'Long Line / Bucket' : '', r.tanked ? 'Tanked' : ''].filter(Boolean).join(' · ') + (num(r.hrs) > 0 ? ' ' + fmt(num(r.hrs)) + ' hrs' : ' = full sortie time') : 'Neither checked = slick (nothing extra logged).') + '</p>' +
         '<div class="grid2">' +
           '<label class="field"><span>Total Hooks</span><input type="number" class="sphooks" data-i="' + i + '" inputmode="numeric" step="1" min="0" placeholder="0" value="' + esc(r.hooks) + '"></label>' +
           '<label class="field"><span>Drops</span><input type="number" class="spdrops" data-i="' + i + '" inputmode="numeric" step="1" min="0" placeholder="0" value="' + esc(r.drops) + '"></label>' +
@@ -1189,15 +1267,26 @@
     var t = ev.target;
     var i = t.dataset ? +t.dataset.i : NaN;
     if (isNaN(i) || !splitRows[i]) return;
-    if (t.classList.contains('sphrs')) splitRows[i].hrs = t.value;
-    else if (t.classList.contains('spbucket')) splitRows[i].bucket = t.value;
-    else if (t.classList.contains('sptanked')) splitRows[i].tanked = t.value;
+    if (t.classList.contains('sphrs')) { splitRows[i].hrs = t.value; updateSplitRemain(); return; }
+    else if (t.classList.contains('spbucket')) {
+      splitRows[i].bucket = t.checked;
+      if (t.checked && (splitRows[i].kind === 'Ferry' || splitRows[i].kind === 'Tanked')) splitRows[i].kind = 'Bucket';
+      if (!t.checked && splitRows[i].kind === 'Bucket') splitRows[i].kind = splitRows[i].tanked ? 'Tanked' : 'Ferry';
+      renderSplitRows(); return;
+    }
+    else if (t.classList.contains('sptanked')) {
+      splitRows[i].tanked = t.checked;
+      if (t.checked && (splitRows[i].kind === 'Ferry' || splitRows[i].kind === 'Bucket')) splitRows[i].kind = 'Tanked';
+      if (!t.checked && splitRows[i].kind === 'Tanked') splitRows[i].kind = splitRows[i].bucket ? 'Bucket' : 'Ferry';
+      renderSplitRows(); return;
+    }
     else if (t.classList.contains('sphooks')) splitRows[i].hooks = t.value;
     else if (t.classList.contains('spdrops')) splitRows[i].drops = t.value;
     else if (t.classList.contains('spkind')) {
       splitRows[i].kind = t.value;
-      if (t.value === 'Bucket' && !splitRows[i].bucket && splitRows[i].hrs) { splitRows[i].bucket = splitRows[i].hrs; renderSplitRows(); return; }
-      if (t.value === 'Tanked' && !splitRows[i].tanked && splitRows[i].hrs) { splitRows[i].tanked = splitRows[i].hrs; renderSplitRows(); return; }
+      if (t.value === 'Bucket') { splitRows[i].bucket = true; splitRows[i].tanked = false; renderSplitRows(); return; }
+      if (t.value === 'Tanked') { splitRows[i].tanked = true; splitRows[i].bucket = false; renderSplitRows(); return; }
+      if (t.value === 'Ferry' || t.value === 'Recon') { splitRows[i].bucket = false; splitRows[i].tanked = false; renderSplitRows(); return; }
     }
     updateSplitRemain();
   }
@@ -1212,8 +1301,7 @@
       if (rem < 0) rem = 0;
       splitRows[i].hrs = rem ? fmt(rem) : '';
       renderSplitRows();
-    } else if (b.classList.contains('spcopybucket')) { splitRows[i].bucket = splitRows[i].hrs; if (splitRows[i].kind === 'Ferry') splitRows[i].kind = 'Bucket'; renderSplitRows(); }
-    else if (b.classList.contains('spcopytanked')) { splitRows[i].tanked = splitRows[i].hrs; if (splitRows[i].kind === 'Ferry') splitRows[i].kind = 'Tanked'; renderSplitRows(); }
+    }
   }
   function saveSplit() {
     var warn = $('spWarn');
@@ -1228,9 +1316,6 @@
     if (used.length < 1) errs.push('Enter flight time for at least one sortie.');
     var rem = Math.round((day - splitAllocated()) * 10) / 10;
     if (day > 0 && Math.abs(rem) >= 0.05) errs.push('Sorties add up to ' + fmt(splitAllocated()) + ' hrs, not the day total of ' + fmt(day) + ' hrs (' + fmt(Math.abs(rem)) + ' hrs ' + (rem > 0 ? 'left' : 'over') + ').');
-    used.forEach(function (r) {
-      if (num(r.bucket) + num(r.tanked) > num(r.hrs) + 0.05) errs.push('Sortie ' + (splitRows.indexOf(r) + 1) + ': bucket + tanked exceeds its flight time.');
-    });
     if (errs.length) { warn.textContent = errs.join(' '); warn.classList.remove('hidden'); return; }
     warn.classList.add('hidden');
     var fw = $('fFixedWing').checked;
@@ -1239,7 +1324,7 @@
     var n = used.length;
     used.forEach(function (r, i) {
       var hrs = num(r.hrs);
-      var bucket = num(r.bucket), tanked = num(r.tanked);
+      var bucket = r.bucket ? hrs : 0, tanked = r.tanked ? hrs : 0;
       var e = normalizeEntry({
         id: uid() + '-' + (i + 1),
         date: date, aircraftType: type, category: fw ? 'Fixed Wing' : 'Rotorcraft', tail: tail, route: route,
@@ -1591,25 +1676,25 @@
   }
   function initDip() {
     if (!$('dipCard')) return;
-    $('dipFire').addEventListener('input', function () { var d = dipState(); d.fire = this.value.trim(); saveDip(d); });
+    $('dipFire').addEventListener('input', function () { var d = dipState(); d.fire = this.value.trim(); saveDip(d);  renderOpsPreview(); });
     $('dipSite').addEventListener('input', function () { var d = dipState(); d.site = this.value.trim(); saveDip(d); });
     $('dipAddBtn').addEventListener('click', function () {
       var d = dipState();
       d.site = $('dipSite').value.trim(); d.fire = $('dipFire').value.trim();
       d.events.push({ type: 'drop', site: d.site, t: Date.now() });
-      saveDip(d); renderDip();
+      saveDip(d); renderDip(); renderOpsPreview();
       if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
     });
     $('dipHookBtn').addEventListener('click', function () {
       var d = dipState();
       d.events.push({ type: 'hook', site: '', t: Date.now() });
-      saveDip(d); renderDip();
+      saveDip(d); renderDip(); renderOpsPreview();
     });
     $('dipUndoBtn').addEventListener('click', function () {
       var d = dipState();
       if (!d.events.length) { toast('Nothing to undo'); return; }
       var ev = d.events.pop();
-      saveDip(d); renderDip();
+      saveDip(d); renderDip(); renderOpsPreview();
       toast('Removed last ' + (ev.type === 'hook' ? 'hook' : 'dip & drop'));
     });
     $('dipGpsBtn').addEventListener('click', function () {
@@ -1629,29 +1714,379 @@
       var d = dipState();
       if (d.events.length && !confirm('Reset this sortie\'s dips, drops and hooks? The fire name stays.')) return;
       d.events = [];
-      saveDip(d); renderDip();
+      saveDip(d); renderDip(); renderOpsPreview();
       toast('Sortie counter reset');
     });
-    $('dipSendBtn').addEventListener('click', function () {
-      var d = dipState();
-      d.fire = $('dipFire').value.trim(); d.site = $('dipSite').value.trim();
-      saveDip(d);
-      var c = dipCounts(d);
-      if (state.editingId) resetForm();
-      setLogMode('single');
-      showView('log');
-      var summary = dipSummary(d);
-      var rem = $('fRemarks').value.trim();
-      $('fRemarks').value = rem ? rem + '\n' + summary : summary;
-      if (!$('fRoute').value.trim() && d.fire) $('fRoute').value = d.fire;
-      $('fDrops').value = c.drops || '';
-      $('fHooks').value = c.hooks || '';
-      if (c.drops > 0) $('fFire').checked = true;
-      refreshToggleUI();
-      toast('Sortie sent \u00b7 ' + c.drops + ' dips/drops, ' + c.hooks + ' hooks \u00b7 enter flight time, then Save');
-      $('fTotal').focus();
-    });
+    $('dipSendBtn').addEventListener('click', editOpsInLogFlight);
     renderDip();
+  }
+
+
+  // ======================= Per-tail Hobbs meter =======================
+  // hlog.tailHobbs.v1 = { "N123AB": 1247.0 } — each tail's next Start Hobbs.
+  function hobbsMap() { var m = load(LS.hobbs, {}); return m && typeof m === 'object' ? m : {}; }
+  function savedHobbs(tail) {
+    tail = cleanTail(tail);
+    if (!tail) return '';
+    var m = hobbsMap();
+    return (tail in m) ? hobbsVal(m[tail]) : '';
+  }
+  function setSavedHobbs(tail, v) {
+    tail = cleanTail(tail);
+    if (!tail) return;
+    var m = hobbsMap();
+    v = hobbsVal(v);
+    if (v === '') delete m[tail]; else m[tail] = v;
+    save(LS.hobbs, m);
+  }
+  // After a flight is logged: that tail's next Start Hobbs = its Ending Hobbs.
+  function rollTailHobbs(tail, v) {
+    if (hobbsVal(v) === '') return;
+    setSavedHobbs(tail, v);
+    refreshHobbsDisplays();
+  }
+  function refreshHobbsDisplays() {
+    if ($('opsHobbsStart') && document.activeElement !== $('opsHobbsStart')) loadOpsStartHobbs();
+    if ($('fHobbsStart') && !state.editingId && document.activeElement !== $('fHobbsStart')) prefillFormHobbs();
+    renderOpsPreview();
+  }
+
+  // ---- Log Flight tab Hobbs ----
+  function prefillFormHobbs() {
+    if (!$('fHobbsStart') || state.editingId) return;
+    var s = savedHobbs(formTail());
+    $('fHobbsStart').value = hobbsStr(s);
+    updateFormHobbsNote();
+    applyFormHobbsToTotal();
+  }
+  function formHobbsDelta() {
+    var a = $('fHobbsStart').value, b = $('fHobbsEnd').value;
+    if (a === '' || b === '') return null;
+    return Math.round((parseFloat(b) - parseFloat(a)) * 10) / 10;
+  }
+  function updateFormHobbsNote() {
+    var note = $('fHobbsNote');
+    if (!note) return;
+    var tail = formTail();
+    var d = formHobbsDelta();
+    note.classList.remove('warn');
+    if (d !== null && d < 0) { note.textContent = 'End Hobbs is less than Start Hobbs.'; note.classList.add('warn'); return; }
+    if (d !== null) { note.textContent = 'Hobbs ' + hobbsStr(hobbsVal($('fHobbsStart').value)) + ' → ' + hobbsStr(hobbsVal($('fHobbsEnd').value)) + ' = ' + fmt(d) + ' hrs flight time.'; return; }
+    var s = savedHobbs(tail);
+    note.textContent = (tail && s !== '' ? 'Start Hobbs for ' + tail + ' is its last Ending Hobbs (' + hobbsStr(s) + '). ' : 'First time with this tail: enter its baseline Start Hobbs. ') + 'Enter both to calculate flight time.';
+  }
+  function applyFormHobbsToTotal() {
+    var d = formHobbsDelta();
+    updateFormHobbsNote();
+    if (d === null || d < 0) return;
+    var prev = $('fTotal').value;
+    $('fTotal').value = fmt(d);
+    // Mirror the manual total-time behavior: PIC follows the total when it was blank or equal to the old total.
+    if (!state.editingId && ($('fPic').value === '' || $('fPic').value === prev) && !$('fFixedWing').checked) $('fPic').value = fmt(d);
+    updateFormMissionState();
+  }
+
+  // ======================= Flight Ops: aircraft, Hobbs, logging =======================
+  var opsDraftPending = false;
+  function opsState() {
+    var o = load(LS.ops, null) || {};
+    return { type: o.type || '', tail: cleanTail(o.tail || ''), startEdit: o.startEdit || '', end: o.end || '', bucket: !!o.bucket, tanked: !!o.tanked, alt: o.alt || '' };
+  }
+  function saveOps(o) { save(LS.ops, o); }
+  function opsTail() {
+    var v = $('opsTail').value;
+    if (v === '__new' || v === '') return cleanTail($('opsNewTailInput').value);
+    return cleanTail(v);
+  }
+  function opsType() { var v = $('opsType').value; return v === '__custom' ? '' : v; }
+  function renderOpsAircraft(type, tail) {
+    if (!$('opsTail')) return;
+    var o = opsState();
+    renderTypeSelect(type || $('opsType').value || o.type || 'S-70', 'opsType');
+    $('opsCustomTypeRow').classList.toggle('hidden', $('opsType').value !== '__custom');
+    var want = tail !== undefined ? tail : ($('opsTail').value && $('opsTail').value !== '__new' ? $('opsTail').value : (o.tail || state.lastTail || undefined));
+    renderTailSelect(want, 'opsTail', 'opsNewTailRow');
+  }
+  function loadOpsStartHobbs() {
+    var o = opsState();
+    var tail = opsTail();
+    var saved = savedHobbs(tail);
+    // A manual Start Hobbs edit sticks for this tail until a flight is logged.
+    if (o.startEdit && o.startEdit.tail === tail && o.startEdit.value !== '') $('opsHobbsStart').value = o.startEdit.value;
+    else $('opsHobbsStart').value = hobbsStr(saved);
+    updateOpsHobbs();
+  }
+  function opsFlightTime() {
+    var a = $('opsHobbsStart').value, b = $('opsHobbsEnd').value;
+    if (a === '' || b === '') return null;
+    return Math.round((parseFloat(b) - parseFloat(a)) * 10) / 10;
+  }
+  function updateOpsHobbs() {
+    var d = opsFlightTime();
+    var note = $('opsHobbsNote');
+    var tail = opsTail();
+    $('opsFlightTime').textContent = (d !== null && d >= 0) ? fmt(d) : '—';
+    note.classList.remove('warn');
+    if (d !== null && d < 0) {
+      note.textContent = 'End Hobbs is less than Start Hobbs. Check the readings.';
+      note.classList.add('warn');
+    } else if ($('opsHobbsStart').value === '') {
+      note.textContent = (tail ? 'First time with ' + tail + ': ' : 'Pick a tail, then ') + 'enter its baseline Start Hobbs. After each logged flight, Start Hobbs rolls forward to the Ending Hobbs.';
+    } else {
+      note.textContent = 'Start Hobbs ' + hobbsStr(hobbsVal($('opsHobbsStart').value)) + (tail ? ' for ' + tail : '') + '. Edit it if someone else flew the ship. After logging, it rolls forward to the Ending Hobbs.';
+    }
+    if ($('opsLogWarn')) $('opsLogWarn').classList.add('hidden');
+    renderOpsPreview();
+  }
+  function opsTailChanged() {
+    var o = opsState();
+    var t = opsTail();
+    if (t) { o.tail = t; rememberTail(t, true); renderTailSelect(t); }
+    saveOps(o);
+    loadOpsStartHobbs();
+  }
+  function currentBurnRate() {
+    var start = parseFloat($('fbStart').value), end = parseFloat($('fbEnd').value);
+    var mins = fuelElapsedMin();
+    if (isNaN(start) || isNaN(end) || !(mins > 0) || start - end <= 0) return 0;
+    return Math.round((start - end) / (mins / 60));
+  }
+  function opsMissionLabel() {
+    var b = $('opsBucketChk').checked, t = $('opsTankedChk').checked;
+    return [b ? 'Long Line/Bucket' : '', t ? 'Tanked' : ''].filter(Boolean).join(' + ');
+  }
+  function updateOpsMissionState() {
+    var b = $('opsBucketChk').checked, t = $('opsTankedChk').checked;
+    var d = opsFlightTime();
+    var hrs = d !== null && d > 0 ? ' ' + fmt(d) + ' hrs' : '';
+    var parts = [];
+    if (b) parts.push('Long Line / Bucket' + hrs);
+    if (t) parts.push('Tanked' + hrs);
+    $('opsMissionState').textContent = parts.length ? 'Logs: ' + parts.join(' · ') : 'Neither checked = slick (nothing extra logged).';
+    $('opsBucketChk').closest('.missioncheck').classList.toggle('on', b);
+    $('opsTankedChk').closest('.missioncheck').classList.toggle('on', t);
+  }
+  function opsSummaryParts() {
+    var d = dipState();
+    var c = dipCounts(d);
+    var ft = opsFlightTime();
+    var parts = [];
+    var ac = [opsType(), opsTail()].filter(Boolean).join(' ');
+    parts.push(ac || 'No aircraft selected');
+    if (ft !== null && ft >= 0) parts.push(fmt(ft) + ' hrs (Hobbs ' + hobbsStr(hobbsVal($('opsHobbsStart').value)) + ' → ' + hobbsStr(hobbsVal($('opsHobbsEnd').value)) + ')');
+    else parts.push('— hrs (enter Start & End Hobbs)');
+    var m = opsMissionLabel();
+    if (m) parts.push(m);
+    if (d.fire) parts.push(d.fire);
+    parts.push(c.drops + ' Dips/Drops');
+    if (c.hooks) parts.push(c.hooks + ' Hooks');
+    var rate = currentBurnRate();
+    var alt = int($('fbAlt').value);
+    if (rate) parts.push(rate.toLocaleString() + ' lbs/hr' + (alt ? ' @ ' + alt.toLocaleString() + ' ft' : ''));
+    else if (alt) parts.push(alt.toLocaleString() + ' ft');
+    return parts;
+  }
+  function renderOpsPreview() {
+    if (!$('opsPreview')) return;
+    $('opsPreview').textContent = opsSummaryParts().join(' · ');
+    updateOpsMissionState();
+  }
+  function opsRemarks() {
+    var d = dipState();
+    var c = dipCounts(d);
+    var parts = [];
+    if (d.fire) parts.push('Fire: ' + d.fire);
+    if (c.drops > 0 || dipTally(d).length) {
+      var t = dipTally(d);
+      parts.push('Dips/Drops: ' + c.drops + (t.length ? ' (' + t.map(function (x) { return x.site + ' \u00d7 ' + x.n; }).join(', ') + ')' : ''));
+    }
+    if (c.hooks) parts.push('Hooks: ' + c.hooks);
+    var m = opsMissionLabel();
+    if (m) parts.push(m.replace('Long Line/Bucket', 'Long Line / Bucket'));
+    var rate = currentBurnRate();
+    if (rate) parts.push('Fuel burn: ' + rate.toLocaleString() + ' lbs/hr');
+    var alt = int($('fbAlt').value);
+    if (alt) parts.push('Altitude: ' + alt.toLocaleString() + ' ft');
+    if ($('opsHobbsStart').value !== '' && $('opsHobbsEnd').value !== '') parts.push('Hobbs ' + hobbsStr(hobbsVal($('opsHobbsStart').value)) + ' \u2192 ' + hobbsStr(hobbsVal($('opsHobbsEnd').value)));
+    return parts.join(' | ');
+  }
+  function buildOpsEntry() {
+    var d = dipState();
+    d.fire = $('dipFire').value.trim(); d.site = $('dipSite').value.trim(); saveDip(d);
+    var c = dipCounts(d);
+    var ft = opsFlightTime();
+    var bucket = $('opsBucketChk').checked, tanked = $('opsTankedChk').checked;
+    var hrs = ft !== null && ft > 0 ? ft : 0;
+    var e = normalizeEntry({
+      id: uid(), date: todayISO(), aircraftType: opsType(), category: 'Rotorcraft', tail: opsTail(),
+      route: d.fire || '', totalHrs: hrs, pic: hrs, sic: 0,
+      longLine: bucket && hrs > 0, longLineHrs: bucket ? hrs : 0,
+      tankedHrs: tanked ? hrs : 0, hooks: c.hooks, drops: c.drops,
+      fire: !!d.fire || c.drops > 0 || bucket || tanked,
+      startHobbs: hobbsVal($('opsHobbsStart').value), endHobbs: hobbsVal($('opsHobbsEnd').value),
+      altitudeFt: int($('fbAlt').value), fuelBurnRate: currentBurnRate(),
+      remarks: opsRemarks(), syncedAt: '', dirty: true
+    });
+    applyMissionExternalLoad(e);
+    return e;
+  }
+  function opsProblems() {
+    var errs = [];
+    var ft = opsFlightTime();
+    if (!opsType()) errs.push('Choose an aircraft type.');
+    if ($('opsHobbsStart').value === '' || $('opsHobbsEnd').value === '') errs.push('Enter Start Hobbs and End Hobbs to calculate flight time.');
+    else if (ft < 0) errs.push('End Hobbs is less than Start Hobbs.');
+    else if (!(ft > 0)) errs.push('End Hobbs equals Start Hobbs, so flight time is 0.0.');
+    return errs;
+  }
+  // Clears End Hobbs and the sortie counters; keeps Fire Name, Tail and Aircraft for the next sortie.
+  function clearOpsSortieAfterLog(e) {
+    var o = opsState();
+    o.end = ''; o.bucket = false; o.tanked = false; o.startEdit = '';
+    if (e && e.tail) o.tail = cleanTail(e.tail);
+    if (e && e.aircraftType) o.type = e.aircraftType;
+    saveOps(o);
+    $('opsHobbsEnd').value = '';
+    $('opsBucketChk').checked = false; $('opsTankedChk').checked = false;
+    var d = dipState(); d.events = []; saveDip(d);
+    loadOpsStartHobbs();
+    renderDip();
+    renderOpsPreview();
+  }
+  function logOpsFlight() {
+    var warn = $('opsLogWarn');
+    var errs = opsProblems();
+    if (!opsTail()) errs.push('Choose or add a tail number.');
+    if (errs.length) { warn.textContent = errs.join(' '); warn.classList.remove('hidden'); return; }
+    warn.classList.add('hidden');
+    var e = buildOpsEntry();
+    state.entries.push(e);
+    state.deleted = state.deleted.filter(function (id) { return id !== e.id; });
+    sortEntries(); persistEntries();
+    rememberTail(e.tail, true);
+    clearOpsSortieAfterLog(e);
+    rollTailHobbs(e.tail, e.endHobbs);
+    if (!state.editingId) { renderTailSelect(state.lastTail || undefined); prefillFormHobbs(); }
+    updateSyncPill();
+    var msg = 'Flight logged · ' + fmt(e.totalHrs) + ' hrs ' + [e.aircraftType, e.tail].filter(Boolean).join(' ') + ' · next Start Hobbs ' + hobbsStr(savedHobbs(e.tail));
+    if (syncConfigured() && state.settings.autoSync && navigator.onLine) { msg += ' · syncing…'; syncPending(true); }
+    else msg += syncConfigured() ? ' · pending sync' : ' · saved on this device';
+    toast(msg, { label: 'View / Edit in Logbook', fn: function () { showView('history'); openModal(e.id); } });
+  }
+  function editOpsInLogFlight() {
+    var d = dipState();
+    d.fire = $('dipFire').value.trim(); d.site = $('dipSite').value.trim(); saveDip(d);
+    var c = dipCounts(d);
+    if (state.editingId) resetForm();
+    setLogMode('single');
+    showView('log');
+    var type = opsType();
+    if (type) renderTypeSelect(type);
+    $('fFixedWing').checked = false;
+    var tail = opsTail();
+    if (tail) { rememberTail(tail, false); renderTailSelect(tail); }
+    $('fHobbsStart').value = $('opsHobbsStart').value;
+    $('fHobbsEnd').value = $('opsHobbsEnd').value;
+    var ft = opsFlightTime();
+    if (ft !== null && ft > 0) { $('fTotal').value = fmt(ft); $('fPic').value = fmt(ft); }
+    if (!$('fRoute').value.trim() && d.fire) $('fRoute').value = d.fire;
+    $('fBucketChk').checked = $('opsBucketChk').checked;
+    $('fTankedChk').checked = $('opsTankedChk').checked;
+    $('fDrops').value = c.drops || '';
+    $('fHooks').value = c.hooks || '';
+    if (c.drops > 0 || d.fire) $('fFire').checked = true;
+    var rem = opsRemarks();
+    if (rem) { var cur = $('fRemarks').value.trim(); $('fRemarks').value = cur ? cur + '\n' + rem : rem; }
+    opsDraftPending = true;
+    refreshToggleUI();
+    updateFormMissionState();
+    updateFormHobbsNote();
+    toast('Loaded into Log Flight · adjust route, XC or Mountain, then Save Flight');
+  }
+  function initOps() {
+    if (!$('opsTail')) return;
+    var o = opsState();
+    renderOpsAircraft(o.type || 'S-70', o.tail || state.lastTail || undefined);
+    $('opsHobbsEnd').value = o.end || '';
+    $('opsBucketChk').checked = o.bucket; $('opsTankedChk').checked = o.tanked;
+    if (o.alt && !$('fbAlt').value) $('fbAlt').value = o.alt;
+    loadOpsStartHobbs();
+
+    $('opsType').addEventListener('change', function () {
+      $('opsCustomTypeRow').classList.toggle('hidden', this.value !== '__custom');
+      if (this.value === '__custom') { $('opsCustomTypeInput').focus(); return; }
+      var s = opsState(); s.type = this.value; saveOps(s);
+      renderOpsPreview();
+    });
+    $('opsAddCustomTypeBtn').addEventListener('click', function () {
+      var t = $('opsCustomTypeInput').value.trim();
+      if (!t) return;
+      if (state.customTypes.indexOf(t) < 0 && BASE_TYPES.indexOf(t) < 0) { state.customTypes.push(t); save(LS.types, state.customTypes); }
+      $('opsCustomTypeInput').value = '';
+      $('opsCustomTypeRow').classList.add('hidden');
+      renderTypeSelect(t, 'opsType'); renderTypeSelect();
+      var s = opsState(); s.type = t; saveOps(s);
+      renderOpsPreview();
+    });
+    $('opsTail').addEventListener('change', function () {
+      $('opsNewTailRow').classList.toggle('hidden', this.value !== '__new');
+      if (this.value === '__new') { $('opsNewTailInput').focus(); return; }
+      opsTailChanged();
+    });
+    function addOpsTail() {
+      var t = cleanTail($('opsNewTailInput').value);
+      if (!t) { toast('Type a tail number first'); $('opsNewTailInput').focus(); return; }
+      rememberTail(t, true);
+      $('opsNewTailInput').value = '';
+      renderOpsAircraft(undefined, t);
+      renderTailSelect(t);
+      opsTailChanged();
+      toast('Tail ' + t + ' saved');
+    }
+    $('opsAddTailBtn').addEventListener('click', addOpsTail);
+    $('opsNewTailInput').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); addOpsTail(); } });
+    $('opsNewTailInput').addEventListener('input', function () { loadOpsStartHobbs(); });
+
+    $('opsHobbsStart').addEventListener('input', function () {
+      var s = opsState();
+      s.startEdit = this.value === '' ? '' : { tail: opsTail(), value: this.value };
+      saveOps(s);
+      updateOpsHobbs();
+    });
+    $('opsHobbsStart').addEventListener('change', function () {
+      // Manual baseline (e.g. someone else flew the ship) becomes this tail's saved Hobbs.
+      if (this.value !== '' && opsTail()) setSavedHobbs(opsTail(), this.value);
+      if (!state.editingId && cleanTail(formTail()) === opsTail()) prefillFormHobbs();
+    });
+    $('opsHobbsEnd').addEventListener('input', function () {
+      var s = opsState(); s.end = this.value; saveOps(s);
+      updateOpsHobbs();
+    });
+    ['opsBucketChk', 'opsTankedChk'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        var s = opsState(); s.bucket = $('opsBucketChk').checked; s.tanked = $('opsTankedChk').checked; saveOps(s);
+        renderOpsPreview();
+      });
+    });
+    $('fbAlt').addEventListener('input', function () { var s = opsState(); s.alt = this.value; saveOps(s); renderOpsPreview(); });
+    ['fbStart', 'fbEnd'].forEach(function (id) { $(id).addEventListener('input', renderOpsPreview); });
+    $('opsLogBtn').addEventListener('click', logOpsFlight);
+    $('opsEditBtn').addEventListener('click', editOpsInLogFlight);
+    $('toastAction').addEventListener('click', function () {
+      var fn = toastActionFn;
+      $('toast').classList.remove('show');
+      if (fn) fn();
+    });
+
+    // Log Flight tab Hobbs
+    $('fHobbsStart').addEventListener('input', applyFormHobbsToTotal);
+    $('fHobbsEnd').addEventListener('input', applyFormHobbsToTotal);
+    $('fHobbsStart').addEventListener('change', function () {
+      if (!state.editingId && this.value !== '' && formTail()) setSavedHobbs(formTail(), this.value);
+    });
+    ['fBucketChk', 'fTankedChk'].forEach(function (id) { $(id).addEventListener('change', updateFormMissionState); });
+    $('fTotal').addEventListener('input', updateFormMissionState);
+    renderOpsPreview();
   }
 
   // ---------------- theme ----------------
@@ -1674,23 +2109,6 @@
     Array.prototype.forEach.call(document.querySelectorAll('#logModeSwitch .modebtn'), function (b) {
       b.addEventListener('click', function () { setLogMode(b.dataset.logmode); });
     });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-copytotal]'), function (b) {
-      b.addEventListener('click', function () {
-        var total = $('fTotal').value;
-        if (total === '') { toast('Enter total flight time first'); $('fTotal').focus(); return; }
-        var tgt = $(b.dataset.copytotal);
-        tgt.value = total;
-        if (tgt.id === 'fBucketHrs') { $('fLongLine').checked = true; $('fLongLineHrs').value = total; refreshToggleUI(); }
-      });
-    });
-    $('fBucketHrs').addEventListener('input', function () {
-      var v = num(this.value);
-      $('fLongLine').checked = v > 0;
-      $('fLongLineHrs').value = v > 0 ? this.value : '';
-      refreshToggleUI();
-    });
-    $('fLongLineHrs').addEventListener('input', function () { $('fBucketHrs').value = $('fLongLine').checked ? this.value : ''; });
-    $('fLongLine').addEventListener('change', function () { $('fBucketHrs').value = this.checked ? ($('fLongLineHrs').value || '') : ''; });
     $('spDayTotal').addEventListener('input', updateSplitRemain);
     $('spRows').addEventListener('input', onSplitInput);
     $('spRows').addEventListener('change', onSplitInput);
@@ -1699,6 +2117,7 @@
     $('spSaveBtn').addEventListener('click', saveSplit);
     initFuel();
     initDip();
+    initOps();
     $('cancelEditBtn').addEventListener('click', function () { resetForm(); showView('history'); });
     $('fType').addEventListener('change', function () {
       $('customTypeRow').classList.toggle('hidden', this.value !== '__custom');
@@ -1717,6 +2136,7 @@
       $('newTailRow').classList.toggle('hidden', v !== '__new');
       if (v === '__new') { $('newTailInput').focus(); }
       else if (v) { state.lastTail = cleanTail(v); save(LS.lastTail, state.lastTail); }
+      if (!state.editingId) prefillFormHobbs(); else updateFormHobbsNote();
     });
     $('addTailBtn').addEventListener('click', addTailFromInput);
     $('newTailInput').addEventListener('keydown', function (ev) {
@@ -1837,7 +2257,7 @@
   }
 
   // Exposed for testing only.
-  window.HLog = { usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
+  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

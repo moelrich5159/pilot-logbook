@@ -31,11 +31,11 @@ const HEADERS = [
   'Overwater', 'Overwater Hrs', 'Long Line / Vert Ref', 'Long Line Hrs', 'Line Length',
   'Mountain / High-DA', 'Mountain Hrs', 'External Load', 'External Load Hrs', 'Hoist',
   'Fire / Suppression', 'Alaska', 'Combat', 'Remarks', 'Synced At', 'Category',
-  'Long Line / Bucket', 'Tanked', 'Total Hooks', 'Drops'
+  'Long Line / Bucket', 'Tanked', 'Total Hooks', 'Drops', 'Start Hobbs', 'End Hobbs'
 ];
 
 // Column indexes (0-based) that hold numbers / booleans / dates.
-const HOUR_COLS = [5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 19, 22, 24];
+const HOUR_COLS = [5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 19, 22, 24, 36, 37];
 const INT_COLS = [14, 15];
 const BOOL_COLS = [16, 18, 21, 23, 25, 26, 27, 28];
 
@@ -55,7 +55,19 @@ function getSheet_() {
     sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
     sh.setFrozenRows(1);
   }
+  ensureHobbsHeaders_(sh);
   return sh;
+}
+
+// Adds AK1 "Start Hobbs" / AL1 "End Hobbs" if missing (never touches existing columns).
+function ensureHobbsHeaders_(sh) {
+  try {
+    if (sh.getMaxColumns() < HEADERS.length) sh.insertColumnsAfter(sh.getMaxColumns(), HEADERS.length - sh.getMaxColumns());
+    const cur = sh.getRange(1, 37, 1, 2).getValues()[0];
+    if (String(cur[0] || '').trim() !== HEADERS[36] || String(cur[1] || '').trim() !== HEADERS[37]) {
+      sh.getRange(1, 37, 1, 2).setValues([[HEADERS[36], HEADERS[37]]]).setFontWeight('bold');
+    }
+  } catch (err) { /* header touch-up is best effort */ }
 }
 
 function tz_() {
@@ -90,7 +102,7 @@ function stampStr_(v) {
   return v === null || v === undefined ? '' : String(v);
 }
 
-/** Map an entry object from the app to a 36-column row (Category in column AF; fire sortie columns AG-AJ). */
+/** Map an entry object from the app to a 38-column row (Category in column AF; fire sortie columns AG-AJ; Hobbs AK-AL). */
 function entryToRow_(e, stamp) {
   return [
     String(e.id || ''),
@@ -128,7 +140,9 @@ function entryToRow_(e, stamp) {
     num_(e.longLineHrs) || '',
     num_(e.tankedHrs) || '',
     num_(e.hooks) || '',
-    num_(e.drops) || ''
+    num_(e.drops) || '',
+    num_(e.startHobbs),
+    num_(e.endHobbs)
   ];
 }
 
@@ -169,7 +183,9 @@ function rowToEntry_(r) {
     category: category_(r[31]),
     tankedHrs: num_(r[33]),
     hooks: num_(r[34]),
-    drops: num_(r[35])
+    drops: num_(r[35]),
+    startHobbs: num_(r[36]),
+    endHobbs: num_(r[37])
   };
 }
 

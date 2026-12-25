@@ -77,6 +77,11 @@
         <label class="field big"><span>Total Flight Time (hrs)</span>
           <input type="number" id="fTotal" inputmode="decimal" step="0.1" min="0" placeholder="0.0">
         </label>
+        <div class="hobbsrow">
+          <label class="field"><span>Start Hobbs <small>(optional)</small></span><input type="number" id="fHobbsStart" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>End Hobbs <small>(optional)</small></span><input type="number" id="fHobbsEnd" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+        </div>
+        <p class="muted small hobbsnote" id="fHobbsNote">Start Hobbs fills in from this tail's last Ending Hobbs. Enter both to calculate flight time.</p>
         <div class="quickbtns">
           <button type="button" class="btn chipbtn" data-quick="pic">All PIC</button>
           <button type="button" class="btn chipbtn" data-quick="sic">All SIC</button>
@@ -86,19 +91,16 @@
 
       <div class="card singleonly" id="fireCard">
         <h3 class="cardtitle">Aerial Firefighting Sortie</h3>
-        <div class="fireline">
-          <label class="field"><span>Long Line / Bucket (hrs)</span><input type="number" id="fBucketHrs" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
-          <button type="button" class="btn small copybtn" data-copytotal="fBucketHrs">= Flight Time</button>
+        <div class="missionchecks">
+          <label class="missioncheck"><input type="checkbox" id="fBucketChk"><span>Long Line / Bucket</span></label>
+          <label class="missioncheck"><input type="checkbox" id="fTankedChk"><span>Tanked</span></label>
         </div>
-        <div class="fireline">
-          <label class="field"><span>Tanked (hrs)</span><input type="number" id="fTankedHrs" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
-          <button type="button" class="btn small copybtn" data-copytotal="fTankedHrs">= Flight Time</button>
-        </div>
+        <p class="muted small missionstate" id="fMissionState">Neither checked = slick (nothing extra logged).</p>
         <div class="grid2">
           <label class="field"><span>Total Hooks</span><input type="number" id="fHooks" inputmode="numeric" step="1" min="0" placeholder="0"></label>
           <label class="field"><span>Drops per Sortie</span><input type="number" id="fDrops" inputmode="numeric" step="1" min="0" placeholder="0"></label>
         </div>
-        <p class="muted small firehint">Long Line / Bucket counts toward Vertical Reference. Bucket and Tanked hours add to External Load (150.0 carry-over).</p>
+        <p class="muted small firehint">Checked = the full flight time is logged as Long Line / Bucket (Vertical Reference + External Load) or Tanked (External Load, on top of the 150.0 carry-over).</p>
       </div>
 
       <details class="card morefields singleonly" id="moreFields">
@@ -247,12 +249,39 @@
   <!-- ======================= TAB: FLIGHT OPS ======================= -->
   <section class="view" id="view-fuel" aria-labelledby="fuelTitle">
     <div class="viewhead"><h2 id="fuelTitle">Flight Ops</h2><span class="muted small">Works offline</span></div>
+    <div class="card" id="opsAircraftCard">
+      <h3 class="cardtitle">Aircraft &amp; Hobbs</h3>
+      <div class="grid2">
+        <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
+        <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
+      </div>
+      <div class="hidden" id="opsCustomTypeRow">
+        <div class="inline">
+          <input type="text" id="opsCustomTypeInput" placeholder="New aircraft type">
+          <button type="button" class="btn small" id="opsAddCustomTypeBtn">Add</button>
+        </div>
+      </div>
+      <div class="hidden" id="opsNewTailRow">
+        <div class="inline">
+          <input type="text" id="opsNewTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
+          <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
+        </div>
+      </div>
+      <div class="hobbsgrid">
+        <label class="field big"><span>Start Hobbs</span><input type="number" id="opsHobbsStart" inputmode="decimal" step="0.1" min="0" placeholder="Baseline"></label>
+        <label class="field big"><span>End Hobbs</span><input type="number" id="opsHobbsEnd" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+        <div class="hobbsflight"><div class="l">Flight Time</div><div class="v" id="opsFlightTime">&mdash;</div><div class="u">hrs</div></div>
+      </div>
+      <p class="muted small hobbsnote" id="opsHobbsNote">First time with a tail: enter its baseline Start Hobbs. After each logged flight, Start Hobbs rolls forward to the Ending Hobbs. Edit Start Hobbs anytime if someone else flew the ship.</p>
+    </div>
+
     <h3 class="opsection">Flight Computer · Fuel Burn</h3>
     <div class="card">
       <div class="grid2">
         <label class="field big"><span>Starting Fuel (lbs)</span><input type="number" id="fbStart" inputmode="decimal" step="1" min="0" placeholder="0"></label>
         <label class="field big"><span>Ending / Current Fuel (lbs)</span><input type="number" id="fbEnd" inputmode="decimal" step="1" min="0" placeholder="0"></label>
       </div>
+      <label class="field"><span>Altitude (ft) <small>· working altitude / DA for this burn check</small></span><input type="number" id="fbAlt" inputmode="numeric" step="100" placeholder="e.g. 8500"></label>
     </div>
 
     <div class="fuelout" id="fbOut">
@@ -315,6 +344,11 @@
         <button type="button" class="btn small copybtn" id="dipGpsBtn">GPS</button>
       </div>
       <p class="muted small" id="dipGpsMsg"></p>
+      <div class="missionchecks">
+        <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
+        <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
+      </div>
+      <p class="muted small missionstate" id="opsMissionState">Neither checked = slick (nothing extra logged).</p>
       <div class="dipcount" id="dipCount">0</div>
       <div class="muted small center">Dips &amp; Drops this sortie · <span id="dipHookCount">0</span> hooks</div>
       <button type="button" class="btn dipbtn" id="dipAddBtn">+1 DIP &amp; DROP</button>
@@ -326,10 +360,19 @@
       <div id="dipTally" class="diptally"><p class="muted small">No dips yet this sortie.</p></div>
       <details class="diplog"><summary>Sortie log (each tap)</summary><div id="dipLog" class="muted small"></div></details>
       <div class="btnrow">
-        <button type="button" class="btn primary" id="dipSendBtn">Send to Log Flight</button>
+        <button type="button" class="btn" id="dipSendBtn">Edit in Log Flight</button>
         <button type="button" class="btn" id="dipResetBtn">Reset Sortie</button>
       </div>
       <p class="muted small">Saved on this phone automatically, even if the screen locks.</p>
+    </div>
+
+    <div class="card" id="opsLogCard">
+      <h3 class="cardtitle">Log This Flight</h3>
+      <div class="opspreview" id="opsPreview" aria-live="polite"></div>
+      <div class="formwarn hidden" id="opsLogWarn"></div>
+      <button type="button" class="btn primary bigbtn" id="opsLogBtn">Log Flight</button>
+      <button type="button" class="btn block" id="opsEditBtn">Edit in Log Flight</button>
+      <p class="muted small">Logs PIC = flight time, fire name, dip sites, dips/drops, hooks, fuel burn rate, altitude and Hobbs. Then rolls this tail's Start Hobbs forward and clears End Hobbs and the counters. Fire name, tail and aircraft stay for the next sortie.</p>
     </div>
 
 
@@ -393,7 +436,7 @@
         <button type="button" class="btn" id="exportJsonBtn">Export JSON Backup</button>
         <label class="btn filebtn">Import JSON / CSV<input type="file" id="importFile" accept=".json,.csv,application/json,text/csv" hidden></label>
       </div>
-      <p class="muted small">CSV uses the same 32 columns of the Google Sheet “Logbook” tab. Import merges by Entry ID (existing entries are updated, new ones added).</p>
+      <p class="muted small">CSV uses the same 38 columns of the Google Sheet “Logbook” tab. Import merges by Entry ID (existing entries are updated, new ones added).</p>
       <div class="statusbox" id="ioStatus"></div>
     </div>
 
@@ -425,7 +468,7 @@
   </div>
 </div>
 
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" class="toastbtn hidden" id="toastAction">View in Logbook</button></div>
 <script src="./app.js"></script>
 </body>
 </html>

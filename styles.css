@@ -265,3 +265,23 @@ body:not(.dark) .fout.hero .v{color:#FB4F14}
 .diprow strong{color:#FB4F14}
 .diplog{margin:8px 0}
 .diplog summary{cursor:pointer;font-weight:700;color:var(--muted)}
+
+/* ---- Hobbs meter, mission checkboxes, Flight Ops logging (v11) ---- */
+.hobbsrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.hobbsrow .field span small,.field span small{font-weight:500;opacity:.8}
+.hobbsnote.warn{color:#ff6b4a;font-weight:700}
+.hobbsgrid{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}
+.hobbsflight{min-width:92px;text-align:center;border:2px solid #FB4F14;border-radius:12px;padding:6px 8px;margin-bottom:10px;background:rgba(251,79,20,.08)}
+.hobbsflight .l{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;opacity:.8}
+.hobbsflight .v{font-size:1.8rem;font-weight:900;line-height:1.1;color:#FB4F14}
+.hobbsflight .u{font-size:.72rem;opacity:.8}
+.missionchecks{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 4px}
+.missioncheck{display:flex;align-items:center;gap:10px;min-height:60px;padding:10px 12px;border:2px solid var(--line,#334155);border-radius:14px;font-weight:800;font-size:1rem;cursor:pointer;user-select:none}
+.missioncheck input[type=checkbox]{width:30px;height:30px;accent-color:#FB4F14;flex:none}
+.missioncheck.on{border-color:#FB4F14;background:rgba(251,79,20,.14)}
+.missionstate{margin:2px 0 8px}
+.opspreview{font-weight:700;font-size:1rem;line-height:1.4;padding:10px 12px;border-radius:12px;background:rgba(251,79,20,.10);border:1px dashed #FB4F14;margin-bottom:8px;word-break:break-word}
+#opsEditBtn{margin-top:8px}
+.toast.actionable{pointer-events:auto;display:flex;align-items:center;gap:10px}
+.toastbtn{border:1px solid #FB4F14;background:#FB4F14;color:#fff;font-weight:800;border-radius:10px;padding:8px 10px;white-space:nowrap}
+@media (max-width:380px){.missionchecks{grid-template-columns:1fr}.hobbsgrid{grid-template-columns:1fr 1fr}.hobbsflight{grid-column:1 / -1}}
