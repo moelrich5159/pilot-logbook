@@ -1842,12 +1842,25 @@
     });
   }
 
-  // One-time baseline update: External Load carry-over 150.0 on the 2017-04-30 UH-60 row.
+  // One-time baseline update: ensure reconciled carry-over hours (Overwater 40.0,
+  // Vertical Reference 6.4, External Load 150.0, SIC 153.0) are backfilled on devices
+  // that already had an older localStorage seed loaded.
   function migrateExternalLoadBaseline() {
     var changed = false;
     state.entries.forEach(function (e) {
-      if (e.id === 'MIL-BASE-UH60' && !((e.externalLoadHrs || 0) >= 150)) {
-        e.externalLoadHrs = 150; e.externalLoad = true; e.dirty = true; changed = true;
+      if (e.id === 'MIL-BASE-UH60') {
+        if (!((e.overwaterHrs || 0) >= 40)) {
+          e.overwaterHrs = 40; e.overwater = true; e.dirty = true; changed = true;
+        }
+        if (!((e.longLineHrs || 0) >= 6.4)) {
+          e.longLineHrs = 6.4; e.longLine = true; e.dirty = true; changed = true;
+        }
+        if (!((e.externalLoadHrs || 0) >= 150)) {
+          e.externalLoadHrs = 150; e.externalLoad = true; e.dirty = true; changed = true;
+        }
+      }
+      if (e.id === 'MIL-BASE-FWD' && !((e.sic || 0) >= 153)) {
+        e.sic = 153; e.dirty = true; changed = true;
       }
     });
     if (changed) persistEntries();

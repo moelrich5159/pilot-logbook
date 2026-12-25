@@ -1,4 +1,4 @@
-const CACHE = 'helicopter-logbook-v18';
+const CACHE = 'helicopter-logbook-v19';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './gps-convert.js', './manifest.webmanifest', './google-apps-script.gs', './reconciled-seed.json',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
