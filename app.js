@@ -2795,8 +2795,12 @@
     gps.result = { lat: lat, lon: lon, f: f };
     $('gpsGarminLat').textContent = f.garminLat2;
     $('gpsGarminLon').textContent = f.garminLon2;
-    $('gpsFfDDMShow').textContent = f.ffDDMShow;
-    $('gpsFfDDShow').textContent = f.ffDDShow;
+    $('gpsGarmin3Lat').textContent = f.garminLat3;
+    $('gpsGarmin3Lon').textContent = f.garminLon3;
+    $('gpsFfDDMLat').textContent = f.ffDDMLat;
+    $('gpsFfDDMLon').textContent = f.ffDDMLon;
+    $('gpsFfDDLat').textContent = f.ffDDLat;
+    $('gpsFfDDLon').textContent = f.ffDDLon;
     $('gpsGarmin2').textContent = f.garmin2;
     $('gpsGarmin3').textContent = f.garmin3;
     $('gpsFfDD').textContent = f.ffDD;
@@ -2866,6 +2870,7 @@
     renderGpsChips();
     var names = { DD: 'Decimal Degrees', DDM: 'Degrees Decimal Minutes', DMS: 'Degrees Minutes Seconds' };
     gpsSetStatus('Read as ' + names[it.kind] + ' (your choice).', false);
+    gpsRemember(it.lat, it.lon, gpsLastInput);
   }
   function gpsApplyDefaultsToRows() {
     ['dms', 'ddm', 'dd'].forEach(function (m) {
@@ -2903,7 +2908,14 @@
     else v += k;
     ta.value = v;
     gpsConvertNow(false);
+    gpsScheduleRemember();
     if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+  }
+  // v18: with the Copy buttons gone, keypad entries are added to Recent Coordinates once typing pauses.
+  var gpsRememberTimer = null;
+  function gpsScheduleRemember() {
+    clearTimeout(gpsRememberTimer);
+    gpsRememberTimer = setTimeout(function () { if (gps.result && gpsLastInput) gpsRemember(gps.result.lat, gps.result.lon, gpsLastInput); }, 2500);
   }
   function gpsSetKeyboard(on) {
     gps.kbd = on;
@@ -2912,21 +2924,6 @@
     $('gpsKbdBtn').textContent = on ? '\u2328 Digits keypad (0\u20139 + SPACE)' : '\u2328 Keyboard (decimals, symbols, UTM / MGRS letters)';
     if (on) { ta.removeAttribute('readonly'); ta.removeAttribute('inputmode'); try { ta.focus(); } catch (e) {} }
     else { ta.setAttribute('readonly', 'readonly'); ta.setAttribute('inputmode', 'none'); ta.blur(); }
-  }
-  function gpsCopy(id, btn) {
-    var text = $(id).textContent.trim().replace(/\s+/g, ' ');
-    if (!text || text === '\u2014') return;
-    var done = function () { var old = btn.textContent; btn.textContent = 'Copied'; btn.classList.add('copied'); setTimeout(function () { btn.textContent = old; btn.classList.remove('copied'); }, 1200); if (gps.result) gpsRemember(gps.result.lat, gps.result.lon, gpsLastInput); };
-    var fallback = function () {
-      try {
-        var t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
-        document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
-        var ok = document.execCommand('copy'); document.body.removeChild(t);
-        if (ok) done(); else toast('Copy failed \u2014 long-press the coordinate to copy');
-      } catch (e) { toast('Copy failed \u2014 long-press the coordinate to copy'); }
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
-    else fallback();
   }
   function openGpsConverter() { showView('gps'); }
   function initGps() {
@@ -2962,7 +2959,6 @@
       var b = ev.target.closest('button[data-interp]'); if (!b) return;
       gpsPickInterp(+b.dataset.interp);
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.gpscopy'), function (b) { b.addEventListener('click', function () { gpsCopy(b.dataset.copy, b); }); });
     $('gpsClearBtn').addEventListener('click', gpsClear);
     $('gpsClearBtn2').addEventListener('click', gpsClear);
     $('gpsMyBtn').addEventListener('click', function () {

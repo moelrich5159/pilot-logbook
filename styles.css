@@ -619,3 +619,11 @@ body.dark .card.giantcard,.card.giantcard{background:#000000;border:4px solid #F
 .savedpick.dip .pickmanage{grid-column:3}
 body.dark .btn.gpsbigcopy,.btn.gpsbigcopy{background:#FB4F14;color:#ffffff;border:3px solid #ffffff}
 body.dark .btn.gpsbigcopy.copied,.btn.gpsbigcopy.copied{background:#22c55e;color:#000000}
+
+/* ---- v18: no Copy buttons; larger stacked Garmin / ForeFlight outputs ---- */
+.giantline{font-size:36px}
+.giantline.ff{font-size:34px;letter-spacing:0}
+.gps3val{font-size:1.3rem}
+.gps3row{grid-template-columns:auto 1fr}
+.gpsreadback .gpsval{font-size:1.5rem;text-align:center}
+@media (max-width:360px){.giantline{font-size:31px}.giantline.ff{font-size:30px}}

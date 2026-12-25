@@ -547,19 +547,20 @@
         <div class="gpsouthead"><h3 class="cardtitle">GARMIN GPS</h3><span class="gpsfmt">DDM &middot; GTN / GNS / G1000</span></div>
         <div class="giantline" id="gpsGarminLat">&mdash;</div>
         <div class="giantline" id="gpsGarminLon">&mdash;</div>
-        <button type="button" class="btn gpsbigcopy gpscopy" data-copy="gpsGarmin2">Copy Garmin</button>
-        <div class="gps3row"><span class="gps3lbl">3-decimal</span><span class="gps3val" id="gpsGarmin3">&mdash;</span><button type="button" class="btn copybtn gpscopy gps3copy" data-copy="gpsGarmin3">Copy</button></div>
+        <div class="gps3row"><span class="gps3lbl">3-decimal</span><span class="gps3val" id="gpsGarmin3Lat">&mdash;</span></div>
+        <div class="gps3row"><span class="gps3lbl"></span><span class="gps3val" id="gpsGarmin3Lon">&mdash;</span></div>
+        <span class="hidden" id="gpsGarmin3" aria-hidden="true"></span>
         <span class="hidden" id="gpsGarmin2" aria-hidden="true"></span>
       </div>
       <div class="card gpsout giantcard ffcard">
-        <div class="gpsouthead"><h3 class="cardtitle">FOREFLIGHT</h3><span class="gpsfmt">Search / FPL entry</span></div>
+        <div class="gpsouthead"><h3 class="cardtitle">FOREFLIGHT</h3><span class="gpsfmt">type into Search / FPL</span></div>
         <div class="gpslbl">ForeFlight DDM</div>
-        <div class="giantline ff" id="gpsFfDDMShow">&mdash;</div>
-        <button type="button" class="btn gpsbigcopy gpscopy" data-copy="gpsFfDDM">Copy ForeFlight DDM</button>
+        <div class="giantline ff" id="gpsFfDDMLat">&mdash;</div>
+        <div class="giantline ff" id="gpsFfDDMLon">&mdash;</div>
         <div class="gpslbl">ForeFlight Decimal Degrees</div>
-        <div class="giantline ff" id="gpsFfDDShow">&mdash;</div>
-        <button type="button" class="btn gpsbigcopy gpscopy" data-copy="gpsFfDD">Copy ForeFlight DD</button>
-        <div class="gps3row"><span class="gps3lbl">DMS</span><span class="gps3val" id="gpsFfDMS">&mdash;</span><button type="button" class="btn copybtn gpscopy gps3copy" data-copy="gpsFfDMS">Copy</button></div>
+        <div class="giantline ff" id="gpsFfDDLat">&mdash;</div>
+        <div class="giantline ff" id="gpsFfDDLon">&mdash;</div>
+        <div class="gps3row"><span class="gps3lbl">DMS</span><span class="gps3val" id="gpsFfDMS">&mdash;</span></div>
         <span class="hidden" id="gpsFfDDM" aria-hidden="true"></span>
         <span class="hidden" id="gpsFfDD" aria-hidden="true"></span>
       </div>
@@ -574,13 +575,13 @@
       <details class="card gpsout gpsreadback" id="gpsReadback">
         <summary>Other formats: DMS &middot; Decimal Degrees &middot; UTM &middot; MGRS &#9662;</summary>
         <div class="gpslbl">DMS</div>
-        <div class="gpsline"><div class="gpsval" id="gpsDms">&mdash;</div><button type="button" class="btn copybtn gpscopy" data-copy="gpsDms">Copy</button></div>
+        <div class="gpsval" id="gpsDms">&mdash;</div>
         <div class="gpslbl">Decimal Degrees</div>
-        <div class="gpsline"><div class="gpsval" id="gpsDd">&mdash;</div><button type="button" class="btn copybtn gpscopy" data-copy="gpsDd">Copy</button></div>
+        <div class="gpsval" id="gpsDd">&mdash;</div>
         <div class="gpslbl">UTM (WGS84)</div>
-        <div class="gpsline"><div class="gpsval" id="gpsUtm">&mdash;</div><button type="button" class="btn copybtn gpscopy" data-copy="gpsUtm">Copy</button></div>
+        <div class="gpsval" id="gpsUtm">&mdash;</div>
         <div class="gpslbl">MGRS</div>
-        <div class="gpsline"><div class="gpsval" id="gpsMgrs">&mdash;</div><button type="button" class="btn copybtn gpscopy" data-copy="gpsMgrs">Copy</button></div>
+        <div class="gpsval" id="gpsMgrs">&mdash;</div>
       </details>
     </div>
 
