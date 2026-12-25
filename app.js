@@ -19,7 +19,8 @@
     'Cross-Country', 'Night', 'NVG', 'Actual Inst', 'Sim Inst', 'MTP', 'Day Ldg', 'Night Ldg',
     'Overwater', 'Overwater Hrs', 'Long Line / Vert Ref', 'Long Line Hrs', 'Line Length',
     'Mountain / High-DA', 'Mountain Hrs', 'External Load', 'External Load Hrs', 'Hoist',
-    'Fire / Suppression', 'Alaska', 'Combat', 'Remarks', 'Synced At', 'Category'];
+    'Fire / Suppression', 'Alaska', 'Combat', 'Remarks', 'Synced At', 'Category',
+    'Long Line / Bucket', 'Tanked', 'Total Hooks', 'Drops'];
   var FILTERS = ['All', 'S-70', 'Bell 206', 'Bell 205', 'Fixed Wing', 'Overwater', 'Long Line', 'Mountain', 'NVG', 'XC', 'Alaska', 'Unsynced'];
 
   var state = {
@@ -122,6 +123,7 @@
       externalLoad: bool(e.externalLoad), externalLoadHrs: num(e.externalLoadHrs),
       hoist: bool(e.hoist), fire: bool(e.fire), alaska: bool(e.alaska), combat: bool(e.combat),
       combatHrs: num(e.combatHrs),
+      tankedHrs: num(e.tankedHrs), hooks: int(e.hooks), drops: int(e.drops),
       remarks: String(e.remarks || ''),
       syncedAt: e.syncedAt ? String(e.syncedAt) : '',
       dirty: e.dirty === undefined ? true : !!e.dirty,
@@ -164,11 +166,13 @@
   // ---------------- navigation ----------------
   function showView(v) {
     state.view = v;
-    ['log', 'history', 'totals', 'backup'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
+    ['log', 'history', 'totals', 'limits', 'fuel', 'backup'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v); });
     if (v === 'history') renderHistory();
     if (v === 'totals') renderTotals();
     if (v === 'backup') renderBackup();
+    if (v === 'limits') renderLimits();
+    if (v === 'fuel') { renderFuel(); startFuelTicker(); renderDip(); }
     window.scrollTo(0, 0);
   }
 
@@ -297,6 +301,12 @@
     $('fExternalLoad').checked = e.externalLoad; setVal('fExternalLoadHrs', e.externalLoadHrs || '');
     $('fHoist').checked = e.hoist; $('fFire').checked = e.fire; $('fAlaska').checked = e.alaska; $('fCombat').checked = e.combat;
     $('fRemarks').value = e.remarks;
+    setVal('fBucketHrs', e.longLineHrs || '');
+    setVal('fTankedHrs', e.tankedHrs || '');
+    setVal('fHooks', e.hooks || '');
+    setVal('fDrops', e.drops || '');
+    if (state.logMode === 'split') setLogMode('single');
+    $('moreFields').open = !!(e.night || e.nvg || e.actualInst || e.simInst || e.mtp || e.combat || e.alaska || e.hoist || e.overwater || e.mountain || e.sic);
     $('logTitle').textContent = 'Edit Flight';
     $('saveBtn').textContent = 'Update Flight';
     $('cancelEditBtn').classList.remove('hidden');
@@ -318,15 +328,32 @@
       simInst: num($('fSimInst').value), mtp: num($('fMtp').value),
       dayLdg: int($('fDayLdg').value), nightLdg: int($('fNightLdg').value),
       overwater: $('fOverwater').checked, overwaterHrs: $('fOverwater').checked ? num($('fOverwaterHrs').value) : 0,
-      longLine: $('fLongLine').checked, longLineHrs: $('fLongLine').checked ? num($('fLongLineHrs').value) : 0,
+      longLine: $('fLongLine').checked || num($('fBucketHrs').value) > 0,
+      longLineHrs: num($('fBucketHrs').value) > 0 ? num($('fBucketHrs').value) : ($('fLongLine').checked ? num($('fLongLineHrs').value) : 0),
       lineLength: $('fLongLine').checked ? $('fLineLength').value : '',
       mountain: $('fMountain').checked, mountainHrs: $('fMountain').checked ? num($('fMountainHrs').value) : 0,
       externalLoad: $('fExternalLoad').checked, externalLoadHrs: $('fExternalLoad').checked ? num($('fExternalLoadHrs').value) : 0,
       hoist: $('fHoist').checked, fire: $('fFire').checked, alaska: $('fAlaska').checked, combat: $('fCombat').checked,
+      tankedHrs: num($('fTankedHrs').value), hooks: int($('fHooks').value), drops: int($('fDrops').value),
       remarks: $('fRemarks').value.trim(),
       dirty: true,
       updatedAt: nowISO()
     };
+    // Keep combat hours on the baseline row when it is edited (the form only has a yes/no Combat box).
+    if (state.editingId) {
+      var prev = state.entries.find(function (x) { return x.id === state.editingId; });
+      if (prev && prev.combatHrs > 0 && e.combat) e.combatHrs = prev.combatHrs;
+    }
+    // Fast fire logging: a new rotorcraft sortie with PIC and SIC left blank is logged as PIC.
+    if (!state.editingId && !e.pic && !e.sic && e.totalHrs > 0 && e.category !== 'Fixed Wing') e.pic = e.totalHrs;
+    applyMissionExternalLoad(e);
+    return e;
+  }
+  // Future Long Line / Bucket or Tanked work is external load: count it toward External Load (on top of the 150.0 carry-over).
+  function applyMissionExternalLoad(e) {
+    if (e.id === 'MIL-BASE-UH60') return e;
+    var mission = Math.round(((e.longLineHrs || 0) + (e.tankedHrs || 0)) * 10) / 10;
+    if (mission > (e.externalLoadHrs || 0)) { e.externalLoadHrs = mission; e.externalLoad = true; }
     return e;
   }
   function validate(e) {
@@ -422,7 +449,10 @@
       if (e.night) tags.push('Night ' + fmt(e.night));
       if (e.nvg) tags.push('NVG ' + fmt(e.nvg));
       if (e.overwater) tags.push('Overwater ' + fmt(e.overwaterHrs));
-      if (e.longLine) tags.push('Long Line ' + fmt(e.longLineHrs) + (e.lineLength ? ' (' + e.lineLength + ')' : ''));
+      if (e.longLine) tags.push('Long Line / Bucket ' + fmt(e.longLineHrs) + (e.lineLength ? ' (' + e.lineLength + ')' : ''));
+      if (e.tankedHrs) tags.push('Tanked ' + fmt(e.tankedHrs));
+      if (e.hooks) tags.push('Hooks ' + e.hooks);
+      if (e.drops) tags.push('Drops ' + e.drops);
       if (e.mountain) tags.push('Mountain ' + fmt(e.mountainHrs));
       if (e.externalLoad) tags.push('Ext Load ' + fmt(e.externalLoadHrs));
       if (e.hoist) tags.push('Hoist');
@@ -452,6 +482,7 @@
       ['Long Line / Vert Ref', e.longLine ? 'Yes · ' + fmt(e.longLineHrs) + (e.lineLength ? ' · ' + e.lineLength : '') : 'No'],
       ['Mountain / High-DA', e.mountain ? 'Yes · ' + fmt(e.mountainHrs) : 'No'],
       ['External Load', e.externalLoad ? 'Yes · ' + fmt(e.externalLoadHrs) : 'No'],
+      ['Tanked', fmt(e.tankedHrs || 0)], ['Total Hooks', String(e.hooks || 0)], ['Drops', String(e.drops || 0)],
       ['Hoist', e.hoist ? 'Yes' : 'No'], ['Fire / Suppression', e.fire ? 'Yes' : 'No'],
       ['Alaska', e.alaska ? 'Yes' : 'No'], ['Combat', e.combat ? 'Yes' : 'No'],
       ['Sync', statusLabel(entryStatus(e)) + (e.syncedAt ? ' · ' + e.syncedAt : '')], ['Entry ID', e.id]
@@ -476,6 +507,11 @@
   }
 
   // ---------------- totals ----------------
+  function extLoadOf(e) {
+    var base = e.externalLoadHrs || 0;
+    if (e.id === 'MIL-BASE-UH60') return base;
+    return Math.max(base, Math.round(((e.longLineHrs || 0) + (e.tankedHrs || 0)) * 10) / 10);
+  }
   function computeTotals(list) {
     var t = { total: 0, pic: 0, sic: 0, xc: 0, night: 0, nvg: 0, actualInst: 0, simInst: 0, mtp: 0, dayLdg: 0, nightLdg: 0,
       overwaterHrs: 0, longLineHrs: 0, mountainHrs: 0, externalLoadHrs: 0,
@@ -486,7 +522,8 @@
       if (!isFW(e)) { t.total += e.totalHrs; t.pic += e.pic; t.dayLdg += e.dayLdg; t.nightLdg += e.nightLdg; }
       t.sic += e.sic; t.xc += e.xc; t.night += e.night; t.nvg += e.nvg;
       t.actualInst += e.actualInst; t.simInst += e.simInst; t.mtp += e.mtp;
-      t.overwaterHrs += e.overwaterHrs; t.longLineHrs += e.longLineHrs; t.mountainHrs += e.mountainHrs; t.externalLoadHrs += e.externalLoadHrs;
+      t.overwaterHrs += e.overwaterHrs; t.longLineHrs += e.longLineHrs; t.mountainHrs += e.mountainHrs; t.externalLoadHrs += extLoadOf(e);
+      t.tankedHrs = (t.tankedHrs || 0) + (e.tankedHrs || 0); t.hooks = (t.hooks || 0) + (e.hooks || 0); t.drops = (t.drops || 0) + (e.drops || 0);
       if (e.overwater) t.overwater++; if (e.longLine) t.longLine++; if (e.mountain) t.mountain++; if (e.externalLoad) t.externalLoad++;
       if (isFW(e)) { t.fixedWing += e.totalHrs; t.fwFlights++; } else { t.rotor += e.totalHrs; t.rotorFlights++; }
       if (e.hoist) t.hoist++; if (e.fire) t.fire++; if (e.alaska) t.alaska++; if (e.combat) t.combat++;
@@ -585,6 +622,7 @@
     var kpis = [
       ['Total Rotary', fmt(t.rotor)], ['Total PIC', fmt(t.pic)], ['Vertical Reference', fmt(t.longLineHrs)],
       ['Mountain', fmt(t.mountainHrs)], ['Cross Country', fmt(t.xc)], ['Overwater', fmt(t.overwaterHrs)],
+      ['External Load', fmt(t.externalLoadHrs)],
       ['S-70 / UH-60', fmt(typeHrsAll(['S-70', 'UH-60']))]
     ];
     $('kpiGrid').innerHTML = kpis.map(function (k) { return '<div class="kpi"><div class="v">' + k[1] + '</div><div class="l">' + k[0] + '</div></div>'; }).join('');
@@ -739,13 +777,14 @@
       e.overwater ? 'TRUE' : 'FALSE', fmt(e.overwaterHrs), e.longLine ? 'TRUE' : 'FALSE', fmt(e.longLineHrs), e.lineLength,
       e.mountain ? 'TRUE' : 'FALSE', fmt(e.mountainHrs), e.externalLoad ? 'TRUE' : 'FALSE', fmt(e.externalLoadHrs),
       e.hoist ? 'TRUE' : 'FALSE', e.fire ? 'TRUE' : 'FALSE', e.alaska ? 'TRUE' : 'FALSE', (e.combatHrs > 0 ? fmt(e.combatHrs) : (e.combat ? 'TRUE' : 'FALSE')),
-      e.remarks, e.syncedAt || '', e.category || 'Rotorcraft'];
+      e.remarks, e.syncedAt || '', e.category || 'Rotorcraft',
+      fmt(e.longLineHrs), fmt(e.tankedHrs || 0), e.hooks || 0, e.drops || 0];
   }
   function exportCsv() {
     var lines = [CSV_HEADERS.map(csvCell).join(',')];
     state.entries.forEach(function (e) { lines.push(entryToCsvRow(e).map(csvCell).join(',')); });
     download('helicopter-logbook-' + todayISO() + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
-    ioStatus('CSV exported (' + state.entries.length + ' entries, 32 columns).', 'ok');
+    ioStatus('CSV exported (' + state.entries.length + ' entries, 36 columns).', 'ok');
   }
   function exportJson() {
     var data = { app: 'Helicopter Digital Logbook', version: 1, exportedAt: nowISO(), entries: state.entries, deletedIds: state.deleted, customTypes: state.customTypes };
@@ -780,7 +819,8 @@
     'overwater': 'overwater', 'overwater hrs': 'overwaterHrs', 'long line / vert ref': 'longLine', 'long line': 'longLine', 'long line hrs': 'longLineHrs',
     'line length': 'lineLength', 'mountain / high-da': 'mountain', 'mountain': 'mountain', 'mountain hrs': 'mountainHrs',
     'external load': 'externalLoad', 'external load hrs': 'externalLoadHrs', 'hoist': 'hoist', 'fire / suppression': 'fire', 'fire': 'fire',
-    'alaska': 'alaska', 'combat': 'combat', 'remarks': 'remarks', 'remarks / mission notes': 'remarks', 'synced at': 'syncedAt', 'category': 'category', 'aircraft category': 'category'
+    'alaska': 'alaska', 'combat': 'combat', 'remarks': 'remarks', 'remarks / mission notes': 'remarks', 'synced at': 'syncedAt', 'category': 'category', 'aircraft category': 'category',
+    'long line / bucket': 'bucketHrs', 'tanked': 'tankedHrs', 'tanked hrs': 'tankedHrs', 'total hooks': 'hooks', 'hooks': 'hooks', 'drops': 'drops', 'drops per sortie': 'drops'
   };
   function csvToEntries(text) {
     var rows = parseCsv(text);
@@ -792,6 +832,8 @@
       var o = {};
       keys.forEach(function (k, i) { if (k) o[k] = r[i]; });
       if (!o.id) o.id = uid();
+      // "Long Line / Bucket" mirrors Long Line Hrs; use it only if Long Line Hrs is blank.
+      if (o.bucketHrs !== undefined && !(num(o.longLineHrs) > 0) && num(o.bucketHrs) > 0) { o.longLineHrs = o.bucketHrs; o.longLine = true; }
       o.dirty = !o.syncedAt;
       return o;
     }).filter(function (o) { return o.date || o.totalHrs; });
@@ -1084,6 +1126,534 @@
     });
   }
 
+  // ======================= Split Day Total =======================
+  state.logMode = 'single';
+  var splitRows = [];
+  function setLogMode(mode) {
+    state.logMode = mode;
+    $('splitPanel').classList.toggle('hidden', mode !== 'split');
+    $('flightForm').classList.toggle('splitmode', mode === 'split');
+    Array.prototype.forEach.call(document.querySelectorAll('#logModeSwitch .modebtn'), function (b) {
+      b.classList.toggle('active', b.dataset.logmode === mode);
+    });
+    if (mode === 'split') {
+      if (state.editingId) resetForm();
+      if (!splitRows.length) { splitRows = [newSplitRow(), newSplitRow()]; }
+      renderSplitRows();
+    }
+  }
+  function newSplitRow() { return { kind: 'Ferry', hrs: '', bucket: '', tanked: '', hooks: '', drops: '' }; }
+  function renderSplitRows() {
+    var html = splitRows.map(function (r, i) {
+      var kinds = ['Ferry', 'Bucket', 'Tanked', 'Recon', 'Other'].map(function (k) {
+        return '<option' + (k === r.kind ? ' selected' : '') + '>' + k + '</option>';
+      }).join('');
+      return '<div class="card sprow" data-i="' + i + '">' +
+        '<div class="sphead"><strong>Sortie ' + (i + 1) + '</strong>' +
+        (splitRows.length > 1 ? '<button type="button" class="linkbtn spremove" data-i="' + i + '">Remove</button>' : '') + '</div>' +
+        '<div class="grid2">' +
+          '<label class="field"><span>Sortie Type</span><select class="spkind" data-i="' + i + '">' + kinds + '</select></label>' +
+          '<label class="field"><span>Flight Time (hrs)</span><input type="number" class="sphrs" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.hrs) + '"></label>' +
+        '</div>' +
+        '<div class="grid2">' +
+          '<label class="field"><span>Long Line / Bucket (hrs)</span><input type="number" class="spbucket" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.bucket) + '"></label>' +
+          '<label class="field"><span>Tanked (hrs)</span><input type="number" class="sptanked" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.tanked) + '"></label>' +
+        '</div>' +
+        '<div class="spcopy"><button type="button" class="btn small spcopybucket" data-i="' + i + '">Bucket = Flight Time</button><button type="button" class="btn small spcopytanked" data-i="' + i + '">Tanked = Flight Time</button></div>' +
+        '<div class="grid2">' +
+          '<label class="field"><span>Total Hooks</span><input type="number" class="sphooks" data-i="' + i + '" inputmode="numeric" step="1" min="0" placeholder="0" value="' + esc(r.hooks) + '"></label>' +
+          '<label class="field"><span>Drops</span><input type="number" class="spdrops" data-i="' + i + '" inputmode="numeric" step="1" min="0" placeholder="0" value="' + esc(r.drops) + '"></label>' +
+        '</div>' +
+        '<button type="button" class="btn small spfill" data-i="' + i + '">Fill Remaining</button>' +
+      '</div>';
+    }).join('');
+    $('spRows').innerHTML = html;
+    updateSplitRemain();
+  }
+  function splitAllocated() {
+    return Math.round(splitRows.reduce(function (a, r) { return a + num(r.hrs); }, 0) * 10) / 10;
+  }
+  function updateSplitRemain() {
+    var box = $('spRemain');
+    var day = num($('spDayTotal').value);
+    var alloc = splitAllocated();
+    var rem = Math.round((day - alloc) * 10) / 10;
+    box.classList.remove('ok', 'over', 'under');
+    if (!(day > 0)) { box.textContent = 'Enter the day total.'; return rem; }
+    if (Math.abs(rem) < 0.05) { box.textContent = '0.0 hrs left \u00b7 all ' + fmt(day) + ' hrs allocated'; box.classList.add('ok'); }
+    else if (rem > 0) { box.textContent = fmt(rem) + ' hrs left to allocate (' + fmt(alloc) + ' of ' + fmt(day) + ')'; box.classList.add('under'); }
+    else { box.textContent = fmt(-rem) + ' hrs over the day total (' + fmt(alloc) + ' of ' + fmt(day) + ')'; box.classList.add('over'); }
+    return rem;
+  }
+  function onSplitInput(ev) {
+    var t = ev.target;
+    var i = t.dataset ? +t.dataset.i : NaN;
+    if (isNaN(i) || !splitRows[i]) return;
+    if (t.classList.contains('sphrs')) splitRows[i].hrs = t.value;
+    else if (t.classList.contains('spbucket')) splitRows[i].bucket = t.value;
+    else if (t.classList.contains('sptanked')) splitRows[i].tanked = t.value;
+    else if (t.classList.contains('sphooks')) splitRows[i].hooks = t.value;
+    else if (t.classList.contains('spdrops')) splitRows[i].drops = t.value;
+    else if (t.classList.contains('spkind')) {
+      splitRows[i].kind = t.value;
+      if (t.value === 'Bucket' && !splitRows[i].bucket && splitRows[i].hrs) { splitRows[i].bucket = splitRows[i].hrs; renderSplitRows(); return; }
+      if (t.value === 'Tanked' && !splitRows[i].tanked && splitRows[i].hrs) { splitRows[i].tanked = splitRows[i].hrs; renderSplitRows(); return; }
+    }
+    updateSplitRemain();
+  }
+  function onSplitClick(ev) {
+    var b = ev.target.closest('button');
+    if (!b) return;
+    var i = +b.dataset.i;
+    if (b.classList.contains('spremove')) { splitRows.splice(i, 1); renderSplitRows(); }
+    else if (b.classList.contains('spfill')) {
+      var others = splitRows.reduce(function (a, r, j) { return j === i ? a : a + num(r.hrs); }, 0);
+      var rem = Math.round((num($('spDayTotal').value) - others) * 10) / 10;
+      if (rem < 0) rem = 0;
+      splitRows[i].hrs = rem ? fmt(rem) : '';
+      renderSplitRows();
+    } else if (b.classList.contains('spcopybucket')) { splitRows[i].bucket = splitRows[i].hrs; if (splitRows[i].kind === 'Ferry') splitRows[i].kind = 'Bucket'; renderSplitRows(); }
+    else if (b.classList.contains('spcopytanked')) { splitRows[i].tanked = splitRows[i].hrs; if (splitRows[i].kind === 'Ferry') splitRows[i].kind = 'Tanked'; renderSplitRows(); }
+  }
+  function saveSplit() {
+    var warn = $('spWarn');
+    var errs = [];
+    var date = $('fDate').value;
+    var type = $('fType').value === '__custom' ? '' : $('fType').value;
+    var day = num($('spDayTotal').value);
+    if (!date) errs.push('Date is required.');
+    if (!type) errs.push('Choose an aircraft type.');
+    if (!(day > 0)) errs.push('Enter the day total flight time.');
+    var used = splitRows.filter(function (r) { return num(r.hrs) > 0; });
+    if (used.length < 1) errs.push('Enter flight time for at least one sortie.');
+    var rem = Math.round((day - splitAllocated()) * 10) / 10;
+    if (day > 0 && Math.abs(rem) >= 0.05) errs.push('Sorties add up to ' + fmt(splitAllocated()) + ' hrs, not the day total of ' + fmt(day) + ' hrs (' + fmt(Math.abs(rem)) + ' hrs ' + (rem > 0 ? 'left' : 'over') + ').');
+    used.forEach(function (r) {
+      if (num(r.bucket) + num(r.tanked) > num(r.hrs) + 0.05) errs.push('Sortie ' + (splitRows.indexOf(r) + 1) + ': bucket + tanked exceeds its flight time.');
+    });
+    if (errs.length) { warn.textContent = errs.join(' '); warn.classList.remove('hidden'); return; }
+    warn.classList.add('hidden');
+    var fw = $('fFixedWing').checked;
+    var tail = formTail();
+    var route = $('fRoute').value.trim();
+    var n = used.length;
+    used.forEach(function (r, i) {
+      var hrs = num(r.hrs);
+      var bucket = num(r.bucket), tanked = num(r.tanked);
+      var e = normalizeEntry({
+        id: uid() + '-' + (i + 1),
+        date: date, aircraftType: type, category: fw ? 'Fixed Wing' : 'Rotorcraft', tail: tail, route: route,
+        totalHrs: hrs, pic: fw ? 0 : hrs, sic: 0,
+        longLine: bucket > 0, longLineHrs: bucket, tankedHrs: tanked, hooks: int(r.hooks), drops: int(r.drops),
+        fire: bucket > 0 || tanked > 0 || int(r.drops) > 0,
+        remarks: 'Sortie ' + (i + 1) + ' of ' + n + ' \u00b7 ' + r.kind + ' \u00b7 day total ' + fmt(day),
+        syncedAt: '', dirty: true
+      });
+      applyMissionExternalLoad(e);
+      state.entries.push(e);
+    });
+    sortEntries();
+    persistEntries();
+    rememberTail(tail, true);
+    splitRows = [];
+    $('spDayTotal').value = '';
+    resetForm();
+    setLogMode('single');
+    updateSyncPill();
+    var msg = n + ' sorties saved \u00b7 ' + fmt(day) + ' hrs on ' + date;
+    if (syncConfigured() && state.settings.autoSync && navigator.onLine) { toast(msg + ' \u00b7 syncing\u2026'); syncPending(true); }
+    else toast(msg + (syncConfigured() ? ' \u00b7 pending sync' : ' \u00b7 saved on this device'));
+  }
+  // ======================= USFS flight & duty limits =======================
+  var USFS_REF = [
+    ['Daily flight time', 'Max 8.0 hrs per day. Point-to-point flights (airport to airport, heliport to heliport) with a pilot and co-pilot: max 10.0 hrs. A flight that departs Airport A, works a fire, then goes to Airport B is not point-to-point.', 'B.24(a)(3)'],
+    ['"36 in 6"', '36 or more flight hours in any 6 consecutive duty days = off duty the next calendar day for rest; a new 6-day cycle begins after that day off.', 'B.24(a)(4)'],
+    ['6-day hard cap', 'Flight time shall not exceed 42.0 hrs in any 6 consecutive days.', 'B.24(a)(4)'],
+    ['Duty day', 'Assigned duty of any kind shall not exceed 14 hrs in any 24-hour period. Duty = flight time, ground duty of any kind, and standby or alert.', 'B.24(b)(1), (b)(5)'],
+    ['Rest', 'Minimum 10 consecutive hours of rest (off duty) before any assigned duty period.', 'B.24(b)(2)'],
+    ['Days off', 'Two calendar days of rest (off duty) during any 14 consecutive days. Days off may be staggered; 12-on/2-off and 12-on/12-off are listed as acceptable schedules.', 'B.24(b)(3)'],
+    ['Travel', 'Local travel up to 30 min each way between lodging and work site is not duty; if one-way travel exceeds 30 min, all of that travel counts as duty.', 'B.24(b)(1)'],
+    ['What counts', 'All flight time except personal pleasure flying counts, including commuting to/from the Host Base on a duty day. Flight hours run liftoff to touchdown on the aircraft hour meter.', 'B.24(a)(1), (a)(2)'],
+    ['Pilot as mechanic', 'Mechanic duties over 2 hrs count as flight hours 1:1 toward flight hour limitations.', 'B.24(e)'],
+    ['Relief pilot', 'Relief, additional, or substitute pilots give the helicopter manager a record of all duty and flight hours for the previous 14 days on arrival.', 'B.24(f)']
+  ];
+  function dayStats(iso) {
+    var d = { date: iso, hrs: 0, bucket: 0, tanked: 0, hooks: 0, drops: 0, sorties: 0 };
+    state.entries.forEach(function (e) {
+      if (e.date !== iso || isFW(e)) return;
+      d.hrs += e.totalHrs || 0; d.bucket += e.longLineHrs || 0; d.tanked += e.tankedHrs || 0;
+      d.hooks += e.hooks || 0; d.drops += e.drops || 0; d.sorties++;
+    });
+    d.hrs = Math.round(d.hrs * 10) / 10;
+    return d;
+  }
+  function lastDays(n) {
+    var today = todayISO(), out = [];
+    for (var i = 0; i < n; i++) out.push(dayStats(shiftISO(today, -i)));
+    return out;
+  }
+  function sumHrs(days) { return Math.round(days.reduce(function (a, d) { return a + d.hrs; }, 0) * 10) / 10; }
+  function usfsLimits() {
+    var d6 = lastDays(6), d14 = lastDays(14);
+    var today = d6[0].hrs;
+    var six = sumHrs(d6);
+    var dropTomorrow = d6[5].hrs;
+    var flown14 = d14.filter(function (d) { return d.hrs > 0; }).length;
+    return {
+      today: today, todayLeft: Math.round((8 - today) * 10) / 10,
+      six: six, sixLeft: Math.round((36 - six) * 10) / 10, sixToCap: Math.round((42 - six) * 10) / 10, dropTomorrow: dropTomorrow,
+      sixTomorrowIfNoFly: Math.round((six - dropTomorrow) * 10) / 10,
+      flown14: flown14, noFlight14: 14 - flown14, hrs14: sumHrs(d14),
+      d6: d6, d14: d14
+    };
+  }
+  function bar(value, limit, status) {
+    var pct = Math.max(0, Math.min(100, limit ? (value / limit) * 100 : 0));
+    return '<div class="limbar"><div class="limfill ' + status + '" style="width:' + pct.toFixed(1) + '%"></div></div>';
+  }
+  function shortDate(iso) {
+    var p = iso.split('-');
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + (+p[1]) + '/' + (+p[2]);
+  }
+  function dayTable(days) {
+    var html = '<thead><tr><th>Date</th><th>Flight Hrs</th><th>Bucket / Tanked</th><th>Hooks</th><th>Drops</th></tr></thead><tbody>';
+    var tot = { hrs: 0, bt: 0, hooks: 0, drops: 0 };
+    days.forEach(function (d, i) {
+      tot.hrs += d.hrs; tot.bt += d.bucket + d.tanked; tot.hooks += d.hooks; tot.drops += d.drops;
+      html += '<tr' + (i === 0 ? ' class="todayrow"' : '') + '><td>' + esc(shortDate(d.date)) + (i === 0 ? ' (today)' : '') + '</td><td>' + fmt(d.hrs) + '</td><td>' + fmt(d.bucket + d.tanked) + '</td><td>' + d.hooks + '</td><td>' + d.drops + '</td></tr>';
+    });
+    html += '<tr class="total"><td>Total</td><td>' + fmt(tot.hrs) + '</td><td>' + fmt(tot.bt) + '</td><td>' + tot.hooks + '</td><td>' + tot.drops + '</td></tr></tbody>';
+    return html;
+  }
+  function renderLimits() {
+    if (!$('limitsCards')) return;
+    var L = usfsLimits();
+    var tStat = L.today > 8 ? 'red' : (L.today >= 6.5 ? 'amber' : 'green');
+    var sStat = L.six > 42 ? 'red' : (L.six >= 30 ? 'amber' : 'green');
+    var fStat = L.flown14 >= 13 ? 'red' : (L.flown14 === 12 ? 'amber' : 'green');
+    var sixNote;
+    if (L.six > 42) sixNote = 'Over the 42.0 hr hard cap for 6 consecutive days.';
+    else if (L.six >= 36) sixNote = '36.0 reached: next calendar day must be off duty for rest (then a new 6-day cycle begins). Hard cap 42.0.';
+    else sixNote = fmt(L.sixLeft) + ' hrs before the 36.0 hr "next day off" trigger \u00b7 ' + fmt(L.sixToCap) + ' hrs before the 42.0 hr hard cap.';
+    var html = '';
+    html += '<div class="card limcard ' + tStat + '"><div class="limtop"><span class="limlabel">Today\'s Flight Time</span><span class="limstat ' + tStat + '">' + (tStat === 'red' ? 'OVER 8.0' : (tStat === 'amber' ? 'NEAR LIMIT' : 'OK')) + '</span></div>' +
+      '<div class="limbig"><span id="limToday">' + fmt(L.today) + '</span> <small>/ 8.0 hrs</small></div>' +
+      bar(L.today, 8, tStat) +
+      '<div class="limsub">' + (L.todayLeft >= 0 ? fmt(L.todayLeft) + ' hrs remaining today' : fmt(-L.todayLeft) + ' hrs over the daily limit') + ' \u00b7 10.0 hr max only for two-pilot point-to-point flights</div></div>';
+    html += '<div class="card limcard ' + sStat + '"><div class="limtop"><span class="limlabel">Rolling 6 Days ("36 in 6")</span><span class="limstat ' + sStat + '">' + (L.six > 42 ? 'OVER 42' : (L.six >= 36 ? 'DAY OFF NEXT' : 'OK')) + '</span></div>' +
+      '<div class="limbig"><span id="limSix">' + fmt(L.six) + '</span> <small>/ 36.0 hrs</small></div>' +
+      bar(L.six, 36, sStat) +
+      '<div class="limsub">' + esc(sixNote) + '</div>' +
+      '<div class="limsub">Rolling off tomorrow: <strong>' + fmt(L.dropTomorrow) + ' hrs</strong> (flown ' + esc(shortDate(L.d6[5].date)) + '). With no flying tomorrow the 6-day total would be ' + fmt(L.sixTomorrowIfNoFly) + ' hrs.</div></div>';
+    html += '<div class="card limcard ' + fStat + '"><div class="limtop"><span class="limlabel">Rolling 14 Days</span><span class="limstat ' + fStat + '">' + (fStat === 'red' ? 'CHECK DAYS OFF' : 'OK') + '</span></div>' +
+      '<div class="limbig"><span id="limFlown14">' + L.flown14 + '</span> <small>days flown / 12 max</small></div>' +
+      bar(L.flown14, 12, fStat) +
+      '<div class="limsub">' + fmt(L.hrs14) + ' flight hrs in the last 14 days \u00b7 ' + L.noFlight14 + ' day' + (L.noFlight14 === 1 ? '' : 's') + ' with no logged flight.</div>' +
+      '<div class="limsub">Rule: 2 calendar days off in any 14 consecutive days. A day with no flight is not automatically a day off, so confirm off-duty days with your duty log.</div></div>';
+    $('limitsCards').innerHTML = html;
+    $('lim6Table').innerHTML = dayTable(L.d6);
+    $('lim14Table').innerHTML = dayTable(L.d14);
+    $('limAsOf').textContent = 'Live from your logged flights, as of ' + todayISO() + '. Rotorcraft flight time only.';
+    $('limRefTable').innerHTML = '<thead><tr><th>Limit</th><th>Rule</th><th>Ref</th></tr></thead><tbody>' + USFS_REF.map(function (r) {
+      return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>';
+    }).join('') + '</tbody>';
+  }
+  // ======================= Offline fuel burn calculator =======================
+  var FUEL_LS = { timer: 'hlog.fuelTimer.v1', prefs: 'hlog.fuelPrefs.v1' };
+  var fuel = { mode: 'wheel', wheelMin: 30, resMode: 'lbs' };
+  var fuelTick = null;
+  function timerState() { return load(FUEL_LS.timer, null) || { running: false, startedAt: 0, accumMs: 0 }; }
+  function timerElapsedMs(t) {
+    t = t || timerState();
+    return (t.accumMs || 0) + (t.running && t.startedAt ? Math.max(0, Date.now() - t.startedAt) : 0);
+  }
+  function hms(ms) {
+    var s = Math.floor(ms / 1000);
+    return Math.floor(s / 3600) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60);
+  }
+  function hm(hours) {
+    if (!isFinite(hours) || hours < 0) return '\u2014';
+    var mins = Math.floor(hours * 60 + 1e-6);
+    return Math.floor(mins / 60) + 'h ' + pad(mins % 60) + 'm';
+  }
+  function fuelElapsedMin() {
+    if (fuel.mode === 'timer') return timerElapsedMs() / 60000;
+    return fuel.wheelMin;
+  }
+  function renderFuelTimer() {
+    var t = timerState();
+    $('fbTimerRead').textContent = hms(timerElapsedMs(t));
+    $('fbTimerStart').textContent = t.running ? 'Running' : ((t.accumMs || 0) > 0 ? 'Resume' : 'Start');
+    $('fbTimerStart').disabled = !!t.running;
+  }
+  function startFuelTicker() {
+    if (fuelTick) clearInterval(fuelTick);
+    fuelTick = setInterval(function () {
+      if (state.view !== 'fuel') return;
+      if (fuel.mode === 'timer') { renderFuelTimer(); if (timerState().running) renderFuel(); }
+    }, 1000);
+  }
+  function renderFuel() {
+    if (!$('fbOut')) return;
+    renderFuelTimer();
+    var start = parseFloat($('fbStart').value), end = parseFloat($('fbEnd').value);
+    var mins = fuelElapsedMin();
+    var msg = '';
+    var set = function (id, v) { $(id).textContent = v; };
+    $('fbElapsedUsed').textContent = 'Elapsed time used: ' + (mins > 0 ? (Math.round(mins * 10) / 10) + ' min' + (fuel.mode === 'timer' ? ' (timer)' : ' (scroll wheel)') : '\u2014');
+    if (isNaN(start) || isNaN(end)) {
+      ['fbBurned', 'fbRate', 'fbEndure', 'fbToReserve'].forEach(function (id) { set(id, '\u2014'); });
+      set('fbRateMin', 'lbs/hr');
+      $('fbMsg').textContent = 'Enter starting fuel, ending/current fuel, and elapsed time.';
+      return;
+    }
+    var burned = start - end;
+    set('fbBurned', Math.round(burned).toLocaleString());
+    if (burned < 0) msg = 'Ending/current fuel is higher than starting fuel.';
+    if (!(mins > 0)) msg = msg || 'Start the timer to get a burn rate.';
+    if (burned <= 0 || !(mins > 0)) {
+      set('fbRate', '\u2014'); set('fbRateMin', 'lbs/hr'); set('fbEndure', '\u2014'); set('fbToReserve', '\u2014');
+      $('fbMsg').textContent = msg || 'Fuel burned must be more than 0.';
+      return;
+    }
+    var rate = burned / (mins / 60);
+    set('fbRate', Math.round(rate).toLocaleString());
+    set('fbRateMin', 'lbs/hr \u00b7 ' + (Math.round(rate / 60 * 10) / 10).toFixed(1) + ' lbs/min');
+    set('fbEndure', hm(end / rate));
+    var reserveLbs;
+    if (fuel.resMode === 'min') {
+      var rm = parseFloat($('fbReserveMin').value) || 0;
+      reserveLbs = rate * rm / 60;
+      $('fbReserveNote').textContent = rm + ' min reserve \u2248 ' + Math.round(reserveLbs) + ' lbs';
+    } else {
+      reserveLbs = parseFloat($('fbReserveLbs').value) || 0;
+      $('fbReserveNote').textContent = 'reserve ' + Math.round(reserveLbs) + ' lbs \u2248 ' + hm(reserveLbs / rate);
+    }
+    var toRes = (end - reserveLbs) / rate;
+    set('fbToReserve', toRes <= 0 ? '0h 00m' : hm(toRes));
+    if (toRes <= 0) msg = 'At or below reserve fuel.';
+    $('fbMsg').textContent = msg;
+  }
+  function saveFuelPrefs() {
+    save(FUEL_LS.prefs, { start: $('fbStart').value, end: $('fbEnd').value, wheelMin: fuel.wheelMin, mode: fuel.mode, resMode: fuel.resMode, resLbs: $('fbReserveLbs').value, resMin: $('fbReserveMin').value });
+  }
+  var WHEEL_ITEM = 44;
+  function wheelItems() { return Array.prototype.slice.call($('fbWheel').querySelectorAll('.wheelitem')); }
+  function markWheel(idx) {
+    var items = wheelItems();
+    items.forEach(function (it, i) { it.classList.toggle('sel', i === idx); it.setAttribute('aria-selected', i === idx ? 'true' : 'false'); });
+    fuel.wheelMin = +items[idx].dataset.min;
+    $('fbWheelSel').textContent = 'Selected: ' + items[idx].textContent;
+  }
+  function wheelScrollTo(min, smooth) {
+    var items = wheelItems();
+    var idx = items.findIndex(function (it) { return +it.dataset.min === min; });
+    if (idx < 0) idx = 2;
+    $('fbWheel').scrollTo({ top: idx * WHEEL_ITEM, behavior: smooth ? 'smooth' : 'auto' });
+    markWheel(idx);
+  }
+  function setFuelMode(mode) {
+    fuel.mode = mode;
+    $('fbWheelWrap').classList.toggle('hidden', mode !== 'wheel');
+    $('fbTimerWrap').classList.toggle('hidden', mode !== 'timer');
+    Array.prototype.forEach.call(document.querySelectorAll('#fbTimeMode .modebtn'), function (b) { b.classList.toggle('active', b.dataset.fbmode === mode); });
+    if (mode === 'wheel') wheelScrollTo(fuel.wheelMin, false);
+    renderFuel(); saveFuelPrefs();
+  }
+  function setReserveMode(mode) {
+    fuel.resMode = mode;
+    $('fbResLbsWrap').classList.toggle('hidden', mode !== 'lbs');
+    $('fbResMinWrap').classList.toggle('hidden', mode !== 'min');
+    Array.prototype.forEach.call(document.querySelectorAll('#fbReserveMode .modebtn'), function (b) { b.classList.toggle('active', b.dataset.resmode === mode); });
+    renderFuel(); saveFuelPrefs();
+  }
+  function initFuel() {
+    var p = load(FUEL_LS.prefs, null);
+    if (p) {
+      $('fbStart').value = p.start || ''; $('fbEnd').value = p.end || '';
+      if (p.wheelMin) fuel.wheelMin = p.wheelMin;
+      if (p.resLbs !== undefined && p.resLbs !== '') $('fbReserveLbs').value = p.resLbs;
+      if (p.resMin !== undefined && p.resMin !== '') $('fbReserveMin').value = p.resMin;
+    }
+    ['fbStart', 'fbEnd', 'fbReserveLbs', 'fbReserveMin'].forEach(function (id) {
+      $(id).addEventListener('input', function () { renderFuel(); saveFuelPrefs(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#fbTimeMode .modebtn'), function (b) {
+      b.addEventListener('click', function () { setFuelMode(b.dataset.fbmode); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#fbReserveMode .modebtn'), function (b) {
+      b.addEventListener('click', function () { setReserveMode(b.dataset.resmode); });
+    });
+    var wheel = $('fbWheel');
+    var snapT = null;
+    wheel.addEventListener('scroll', function () {
+      var idx = Math.max(0, Math.min(wheelItems().length - 1, Math.round(wheel.scrollTop / WHEEL_ITEM)));
+      if (+wheelItems()[idx].dataset.min !== fuel.wheelMin) { markWheel(idx); renderFuel(); }
+      clearTimeout(snapT);
+      snapT = setTimeout(function () { saveFuelPrefs(); }, 200);
+    }, { passive: true });
+    wheel.addEventListener('click', function (ev) {
+      var it = ev.target.closest('.wheelitem');
+      if (!it) return;
+      var idx = wheelItems().indexOf(it);
+      markWheel(idx);
+      wheel.scrollTo({ top: idx * WHEEL_ITEM, behavior: 'smooth' });
+      renderFuel(); saveFuelPrefs();
+    });
+    $('fbTimerStart').addEventListener('click', function () {
+      var t = timerState();
+      if (t.running) return;
+      t.running = true; t.startedAt = Date.now();
+      save(FUEL_LS.timer, t); renderFuelTimer(); renderFuel();
+    });
+    $('fbTimerStop').addEventListener('click', function () {
+      var t = timerState();
+      if (t.running) { t.accumMs = timerElapsedMs(t); t.running = false; t.startedAt = 0; save(FUEL_LS.timer, t); }
+      renderFuelTimer(); renderFuel();
+    });
+    $('fbTimerReset').addEventListener('click', function () {
+      save(FUEL_LS.timer, { running: false, startedAt: 0, accumMs: 0 });
+      renderFuelTimer(); renderFuel();
+    });
+    $('fbUseTimer').addEventListener('click', function () {
+      if (!(timerElapsedMs() > 0)) { toast('Start the timer first'); return; }
+      setFuelMode('timer');
+      toast('Using timer: ' + hms(timerElapsedMs()));
+    });
+    setReserveMode(p && p.resMode === 'min' ? 'min' : 'lbs');
+    setFuelMode(p && p.mode === 'timer' ? 'timer' : 'wheel');
+  }
+
+  // One-time baseline update: External Load carry-over 150.0 on the 2017-04-30 UH-60 row.
+  function migrateExternalLoadBaseline() {
+    var changed = false;
+    state.entries.forEach(function (e) {
+      if (e.id === 'MIL-BASE-UH60' && !((e.externalLoadHrs || 0) >= 150)) {
+        e.externalLoadHrs = 150; e.externalLoad = true; e.dirty = true; changed = true;
+      }
+    });
+    if (changed) persistEntries();
+  }
+
+  // ======================= Dips & Drops sortie counter (Flight Ops) =======================
+  var DIP_LS = 'hlog.dipSortie.v1';
+  function dipState() {
+    var d = load(DIP_LS, null) || {};
+    return { fire: d.fire || '', site: d.site || '', events: Array.isArray(d.events) ? d.events : [] };
+  }
+  function saveDip(d) { save(DIP_LS, d); }
+  function dipSiteName(v) { v = String(v || '').trim(); return v || 'Unnamed dip site'; }
+  function dipTally(d) {
+    var order = [], counts = {};
+    d.events.forEach(function (ev) {
+      if (ev.type !== 'drop') return;
+      var k = dipSiteName(ev.site);
+      if (!(k in counts)) { counts[k] = 0; order.push(k); }
+      counts[k]++;
+    });
+    return order.map(function (k) { return { site: k, n: counts[k] }; });
+  }
+  function dipCounts(d) {
+    var drops = 0, hooks = 0;
+    d.events.forEach(function (ev) { if (ev.type === 'drop') drops++; else if (ev.type === 'hook') hooks++; });
+    return { drops: drops, hooks: hooks };
+  }
+  function dipSummary(d) {
+    var c = dipCounts(d);
+    var t = dipTally(d);
+    var parts = [];
+    if (d.fire) parts.push(d.fire);
+    var s = 'Dips/Drops: ' + c.drops;
+    if (t.length) s += ' (' + t.map(function (x) { return x.site + ' \u00d7 ' + x.n; }).join(', ') + ')';
+    parts.push(s);
+    if (c.hooks) parts.push('Hooks: ' + c.hooks);
+    return parts.join(' | ');
+  }
+  function renderDip() {
+    if (!$('dipCard')) return;
+    var d = dipState();
+    if (document.activeElement !== $('dipFire')) $('dipFire').value = d.fire;
+    if (document.activeElement !== $('dipSite')) $('dipSite').value = d.site;
+    var c = dipCounts(d);
+    $('dipCount').textContent = String(c.drops);
+    $('dipHookCount').textContent = String(c.hooks);
+    var t = dipTally(d);
+    $('dipTally').innerHTML = t.length ? t.map(function (x) {
+      return '<div class="diprow"><span>' + esc(x.site) + '</span><strong>\u00d7 ' + x.n + '</strong></div>';
+    }).join('') : '<p class="muted small">No dips yet this sortie.</p>';
+    var log = d.events.slice().reverse().slice(0, 60).map(function (ev) {
+      var tm = '';
+      try { var dt = new Date(ev.t); tm = pad(dt.getHours()) + ':' + pad(dt.getMinutes()); } catch (e) {}
+      return '<div>' + esc(tm) + ' \u00b7 ' + (ev.type === 'hook' ? 'Hook' : 'Dip &amp; Drop') + (ev.type === 'drop' ? ' \u00b7 ' + esc(dipSiteName(ev.site)) : '') + '</div>';
+    }).join('');
+    $('dipLog').innerHTML = log || '<div>No taps yet.</div>';
+  }
+  function initDip() {
+    if (!$('dipCard')) return;
+    $('dipFire').addEventListener('input', function () { var d = dipState(); d.fire = this.value.trim(); saveDip(d); });
+    $('dipSite').addEventListener('input', function () { var d = dipState(); d.site = this.value.trim(); saveDip(d); });
+    $('dipAddBtn').addEventListener('click', function () {
+      var d = dipState();
+      d.site = $('dipSite').value.trim(); d.fire = $('dipFire').value.trim();
+      d.events.push({ type: 'drop', site: d.site, t: Date.now() });
+      saveDip(d); renderDip();
+      if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
+    });
+    $('dipHookBtn').addEventListener('click', function () {
+      var d = dipState();
+      d.events.push({ type: 'hook', site: '', t: Date.now() });
+      saveDip(d); renderDip();
+    });
+    $('dipUndoBtn').addEventListener('click', function () {
+      var d = dipState();
+      if (!d.events.length) { toast('Nothing to undo'); return; }
+      var ev = d.events.pop();
+      saveDip(d); renderDip();
+      toast('Removed last ' + (ev.type === 'hook' ? 'hook' : 'dip & drop'));
+    });
+    $('dipGpsBtn').addEventListener('click', function () {
+      var msg = $('dipGpsMsg');
+      if (!navigator.geolocation) { msg.textContent = 'GPS is not available on this device. Type the dip site instead.'; return; }
+      msg.textContent = 'Getting GPS position\u2026';
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        var lat = pos.coords.latitude.toFixed(5), lon = pos.coords.longitude.toFixed(5);
+        $('dipSite').value = lat + ', ' + lon;
+        var d = dipState(); d.site = $('dipSite').value; saveDip(d);
+        msg.textContent = 'Dip site set from GPS (' + lat + ', ' + lon + '). You can rename it.';
+      }, function (err) {
+        msg.textContent = 'Could not get GPS (' + (err && err.code === 1 ? 'location permission denied' : 'no position fix') + '). Type the dip site instead.';
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+    });
+    $('dipResetBtn').addEventListener('click', function () {
+      var d = dipState();
+      if (d.events.length && !confirm('Reset this sortie\'s dips, drops and hooks? The fire name stays.')) return;
+      d.events = [];
+      saveDip(d); renderDip();
+      toast('Sortie counter reset');
+    });
+    $('dipSendBtn').addEventListener('click', function () {
+      var d = dipState();
+      d.fire = $('dipFire').value.trim(); d.site = $('dipSite').value.trim();
+      saveDip(d);
+      var c = dipCounts(d);
+      if (state.editingId) resetForm();
+      setLogMode('single');
+      showView('log');
+      var summary = dipSummary(d);
+      var rem = $('fRemarks').value.trim();
+      $('fRemarks').value = rem ? rem + '\n' + summary : summary;
+      if (!$('fRoute').value.trim() && d.fire) $('fRoute').value = d.fire;
+      $('fDrops').value = c.drops || '';
+      $('fHooks').value = c.hooks || '';
+      if (c.drops > 0) $('fFire').checked = true;
+      refreshToggleUI();
+      toast('Sortie sent \u00b7 ' + c.drops + ' dips/drops, ' + c.hooks + ' hooks \u00b7 enter flight time, then Save');
+      $('fTotal').focus();
+    });
+    renderDip();
+  }
+
   // ---------------- theme ----------------
   function applyTheme(theme) {
     document.body.classList.toggle('dark', theme !== 'light');
@@ -1101,6 +1671,34 @@
     });
 
     $('flightForm').addEventListener('submit', onSave);
+    Array.prototype.forEach.call(document.querySelectorAll('#logModeSwitch .modebtn'), function (b) {
+      b.addEventListener('click', function () { setLogMode(b.dataset.logmode); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-copytotal]'), function (b) {
+      b.addEventListener('click', function () {
+        var total = $('fTotal').value;
+        if (total === '') { toast('Enter total flight time first'); $('fTotal').focus(); return; }
+        var tgt = $(b.dataset.copytotal);
+        tgt.value = total;
+        if (tgt.id === 'fBucketHrs') { $('fLongLine').checked = true; $('fLongLineHrs').value = total; refreshToggleUI(); }
+      });
+    });
+    $('fBucketHrs').addEventListener('input', function () {
+      var v = num(this.value);
+      $('fLongLine').checked = v > 0;
+      $('fLongLineHrs').value = v > 0 ? this.value : '';
+      refreshToggleUI();
+    });
+    $('fLongLineHrs').addEventListener('input', function () { $('fBucketHrs').value = $('fLongLine').checked ? this.value : ''; });
+    $('fLongLine').addEventListener('change', function () { $('fBucketHrs').value = this.checked ? ($('fLongLineHrs').value || '') : ''; });
+    $('spDayTotal').addEventListener('input', updateSplitRemain);
+    $('spRows').addEventListener('input', onSplitInput);
+    $('spRows').addEventListener('change', onSplitInput);
+    $('spRows').addEventListener('click', onSplitClick);
+    $('spAddBtn').addEventListener('click', function () { splitRows.push(newSplitRow()); renderSplitRows(); });
+    $('spSaveBtn').addEventListener('click', saveSplit);
+    initFuel();
+    initDip();
     $('cancelEditBtn').addEventListener('click', function () { resetForm(); showView('history'); });
     $('fType').addEventListener('change', function () {
       $('customTypeRow').classList.toggle('hidden', this.value !== '__custom');
@@ -1229,16 +1827,17 @@
     var rollingDay = todayISO();
     setInterval(function () {
       var now = todayISO();
-      if (now !== rollingDay) { rollingDay = now; if (state.view === 'totals') renderTotals(); }
+      if (now !== rollingDay) { rollingDay = now; if (state.view === 'totals') renderTotals(); if (state.view === 'limits') renderLimits(); }
     }, 60000);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && state.view === 'totals') renderTotals();
     });
-    autoLoadSeedIfEmpty();
+    migrateExternalLoadBaseline();
+    autoLoadSeedIfEmpty().then(function () { migrateExternalLoadBaseline(); if (state.view === 'totals') renderTotals(); });
   }
 
   // Exposed for testing only.
-  window.HLog = { state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
+  window.HLog = { usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

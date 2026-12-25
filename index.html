@@ -40,6 +40,11 @@
       <h2 id="logTitle">Log Flight</h2>
       <button class="linkbtn hidden" id="cancelEditBtn" type="button">Cancel edit</button>
     </div>
+    <div class="modeswitch" id="logModeSwitch" role="tablist" aria-label="Logging mode">
+      <button type="button" class="modebtn active" data-logmode="single" id="modeSingleBtn">Single Sortie</button>
+      <button type="button" class="modebtn" data-logmode="split" id="modeSplitBtn">Split Day Total</button>
+    </div>
+
     <form id="flightForm" autocomplete="off" novalidate>
       <input type="hidden" id="entryId">
       <div class="card">
@@ -68,7 +73,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card singleonly">
         <label class="field big"><span>Total Flight Time (hrs)</span>
           <input type="number" id="fTotal" inputmode="decimal" step="0.1" min="0" placeholder="0.0">
         </label>
@@ -79,7 +84,26 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card singleonly" id="fireCard">
+        <h3 class="cardtitle">Aerial Firefighting Sortie</h3>
+        <div class="fireline">
+          <label class="field"><span>Long Line / Bucket (hrs)</span><input type="number" id="fBucketHrs" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <button type="button" class="btn small copybtn" data-copytotal="fBucketHrs">= Flight Time</button>
+        </div>
+        <div class="fireline">
+          <label class="field"><span>Tanked (hrs)</span><input type="number" id="fTankedHrs" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <button type="button" class="btn small copybtn" data-copytotal="fTankedHrs">= Flight Time</button>
+        </div>
+        <div class="grid2">
+          <label class="field"><span>Total Hooks</span><input type="number" id="fHooks" inputmode="numeric" step="1" min="0" placeholder="0"></label>
+          <label class="field"><span>Drops per Sortie</span><input type="number" id="fDrops" inputmode="numeric" step="1" min="0" placeholder="0"></label>
+        </div>
+        <p class="muted small firehint">Long Line / Bucket counts toward Vertical Reference. Bucket and Tanked hours add to External Load (150.0 carry-over).</p>
+      </div>
+
+      <details class="card morefields singleonly" id="moreFields">
+        <summary><span class="cardtitle">More: PIC / SIC, XC, Mission &amp; Historical Fields</span></summary>
+      <div class="card inner">
         <h3 class="cardtitle">Mission / Utility</h3>
         <div class="toggles" id="missionToggles">
           <div class="toggle" data-flag="overwater">
@@ -126,13 +150,29 @@
         </div>
       </div>
 
-      <div class="card">
+      </details>
+
+      <div class="card singleonly">
         <label class="field"><span>Remarks &amp; Endorsements</span><textarea id="fRemarks" rows="3" placeholder="e.g. Which fire, ferry flight, bucket work, endorsements…"></textarea></label>
       </div>
 
-      <div class="formwarn hidden" id="formWarn"></div>
-      <button type="submit" class="btn primary bigbtn" id="saveBtn">Save Flight</button>
+      <div class="formwarn hidden singleonly" id="formWarn"></div>
+      <button type="submit" class="btn primary bigbtn singleonly" id="saveBtn">Save Flight</button>
     </form>
+
+    <!-- Split Day Total: shares Date / Aircraft / Tail / Route with the form above -->
+    <div id="splitPanel" class="hidden">
+      <div class="card">
+        <h3 class="cardtitle">Split Day Total</h3>
+        <p class="muted small">Uses the Date, Aircraft Type, Tail and Route above. Enter the day's total flight time, then split it across sorties.</p>
+        <label class="field big"><span>Day Total Flight Time (hrs)</span><input type="number" id="spDayTotal" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+        <div class="remainbox" id="spRemain" aria-live="polite">Enter the day total.</div>
+      </div>
+      <div id="spRows"></div>
+      <button type="button" class="btn block" id="spAddBtn">+ Add Sortie</button>
+      <div class="formwarn hidden" id="spWarn"></div>
+      <button type="button" class="btn primary bigbtn" id="spSaveBtn">Save All Sorties</button>
+    </div>
   </section>
 
   <!-- ======================= TAB 2: LOGBOOK ======================= -->
@@ -181,6 +221,118 @@
       <div id="printTables"></div>
       <div id="printSummary"></div>
     </div>
+  </section>
+
+  <!-- ======================= TAB: USFS LIMITS ======================= -->
+  <section class="view" id="view-limits" aria-labelledby="limTitle">
+    <div class="viewhead"><h2 id="limTitle">USFS Flight &amp; Duty Limits</h2></div>
+    <p class="muted small" id="limAsOf"></p>
+    <div id="limitsCards"></div>
+    <div class="card">
+      <h3 class="cardtitle">Last 6 Days</h3>
+      <div class="tablewrap"><table class="data" id="lim6Table"></table></div>
+    </div>
+    <div class="card">
+      <h3 class="cardtitle">Last 14 Days</h3>
+      <div class="tablewrap"><table class="data" id="lim14Table"></table></div>
+      <p class="muted small">Bucket / Tanked = Long Line / Bucket hours + Tanked hours. A day with no logged flight is not automatically an off-duty day.</p>
+    </div>
+    <div class="card" id="limRefCard">
+      <h3 class="cardtitle">USFS Contract Quick Reference</h3>
+      <div class="tablewrap"><table class="data ref" id="limRefTable"></table></div>
+      <p class="muted small">Source: U.S. Forest Service Type 1, 2 &amp; 3 Helicopter Services MATOC, Section B.24 &ldquo;Flight Hour and Duty Limitations&rdquo; (mass modification 02SA12307, effective 2/20/26, p. 87). During prolonged heavy fire activity the Government may reduce these limits. Duty hours are not logged in this app, so the 14-hour duty day and 10-hour rest are shown for reference only.</p>
+    </div>
+  </section>
+
+  <!-- ======================= TAB: FLIGHT OPS ======================= -->
+  <section class="view" id="view-fuel" aria-labelledby="fuelTitle">
+    <div class="viewhead"><h2 id="fuelTitle">Flight Ops</h2><span class="muted small">Works offline</span></div>
+    <h3 class="opsection">Flight Computer · Fuel Burn</h3>
+    <div class="card">
+      <div class="grid2">
+        <label class="field big"><span>Starting Fuel (lbs)</span><input type="number" id="fbStart" inputmode="decimal" step="1" min="0" placeholder="0"></label>
+        <label class="field big"><span>Ending / Current Fuel (lbs)</span><input type="number" id="fbEnd" inputmode="decimal" step="1" min="0" placeholder="0"></label>
+      </div>
+    </div>
+
+    <div class="fuelout" id="fbOut">
+      <div class="fout"><div class="l">Fuel Burned</div><div class="v" id="fbBurned">&mdash;</div><div class="u">lbs</div></div>
+      <div class="fout hero"><div class="l">Burn Rate</div><div class="v" id="fbRate">&mdash;</div><div class="u" id="fbRateMin">lbs/hr</div></div>
+      <div class="fout"><div class="l">Time Remaining on Current Fuel</div><div class="v" id="fbEndure">&mdash;</div><div class="u">total endurance</div></div>
+      <div class="fout reserve"><div class="l">Time to Reserve</div><div class="v" id="fbToReserve">&mdash;</div><div class="u" id="fbReserveNote">safe remaining flight time</div></div>
+    </div>
+    <p class="muted small" id="fbMsg">Enter starting fuel, ending/current fuel, and elapsed time.</p>
+
+    <div class="card">
+      <h3 class="cardtitle">Elapsed Time</h3>
+      <div class="modeswitch" id="fbTimeMode">
+        <button type="button" class="modebtn active" data-fbmode="wheel" id="fbModeWheel">Scroll Wheel</button>
+        <button type="button" class="modebtn" data-fbmode="timer" id="fbModeTimer">Live Timer</button>
+      </div>
+      <div id="fbWheelWrap">
+        <div class="wheel" id="fbWheel" role="listbox" aria-label="Elapsed time">
+          <div class="wheelpad" aria-hidden="true"></div>
+          <div class="wheelitem" role="option" data-min="15">15m</div>
+          <div class="wheelitem" role="option" data-min="20">20m</div>
+          <div class="wheelitem" role="option" data-min="30">30m</div>
+          <div class="wheelitem" role="option" data-min="60">60m</div>
+          <div class="wheelitem" role="option" data-min="75">1h 15m</div>
+          <div class="wheelitem" role="option" data-min="80">1h 20m</div>
+          <div class="wheelitem" role="option" data-min="90">1h 30m</div>
+          <div class="wheelpad" aria-hidden="true"></div>
+        </div>
+        <div class="wheelbar" aria-hidden="true"></div>
+        <p class="muted small center" id="fbWheelSel">Selected: 30 min</p>
+      </div>
+      <div id="fbTimerWrap" class="hidden">
+        <div class="timerread" id="fbTimerRead">0:00:00</div>
+        <div class="btnrow">
+          <button type="button" class="btn primary" id="fbTimerStart">Start</button>
+          <button type="button" class="btn" id="fbTimerStop">Pause</button>
+          <button type="button" class="btn" id="fbTimerReset">Reset</button>
+        </div>
+        <button type="button" class="btn block" id="fbUseTimer">Use Timer</button>
+        <p class="muted small center" id="fbTimerNote">Timer keeps accurate time if the phone sleeps or you switch apps.</p>
+      </div>
+      <p class="muted small center" id="fbElapsedUsed"></p>
+    </div>
+
+    <div class="card">
+      <h3 class="cardtitle">Reserve / Bingo</h3>
+      <div class="modeswitch" id="fbReserveMode">
+        <button type="button" class="modebtn active" data-resmode="lbs" id="fbResLbs">Reserve lbs</button>
+        <button type="button" class="modebtn" data-resmode="min" id="fbResMin">Reserve minutes</button>
+      </div>
+      <label class="field" id="fbResLbsWrap"><span>Reserve / Bingo Fuel (lbs)</span><input type="number" id="fbReserveLbs" inputmode="decimal" step="10" min="0" value="400"></label>
+      <label class="field hidden" id="fbResMinWrap"><span>Reserve Time (minutes, e.g. 20 VFR)</span><input type="number" id="fbReserveMin" inputmode="decimal" step="5" min="0" value="20"></label>
+    </div>
+
+    <h3 class="opsection">Active Fire Sortie · Dips &amp; Drops</h3>
+    <div class="card" id="dipCard">
+      <label class="field"><span>Fire Name</span><input type="text" id="dipFire" placeholder="e.g. Phelan Fire"></label>
+      <div class="fireline">
+        <label class="field"><span>Dip Site / Location</span><input type="text" id="dipSite" placeholder="e.g. Lake Alpha, or tap GPS"></label>
+        <button type="button" class="btn small copybtn" id="dipGpsBtn">GPS</button>
+      </div>
+      <p class="muted small" id="dipGpsMsg"></p>
+      <div class="dipcount" id="dipCount">0</div>
+      <div class="muted small center">Dips &amp; Drops this sortie · <span id="dipHookCount">0</span> hooks</div>
+      <button type="button" class="btn dipbtn" id="dipAddBtn">+1 DIP &amp; DROP</button>
+      <div class="btnrow">
+        <button type="button" class="btn" id="dipUndoBtn">Undo (−1)</button>
+        <button type="button" class="btn" id="dipHookBtn">+1 Hook</button>
+      </div>
+      <h3 class="cardtitle" style="margin-top:12px">Dip Site Tally</h3>
+      <div id="dipTally" class="diptally"><p class="muted small">No dips yet this sortie.</p></div>
+      <details class="diplog"><summary>Sortie log (each tap)</summary><div id="dipLog" class="muted small"></div></details>
+      <div class="btnrow">
+        <button type="button" class="btn primary" id="dipSendBtn">Send to Log Flight</button>
+        <button type="button" class="btn" id="dipResetBtn">Reset Sortie</button>
+      </div>
+      <p class="muted small">Saved on this phone automatically, even if the screen locks.</p>
+    </div>
+
+
   </section>
 
   <!-- ======================= TAB 4: BACKUP & SYNC ======================= -->
@@ -257,6 +409,8 @@
   <button type="button" class="tab active" data-view="log"><span class="ticon">＋</span><span>Log Flight</span></button>
   <button type="button" class="tab" data-view="history"><span class="ticon">☰</span><span>Logbook</span></button>
   <button type="button" class="tab" data-view="totals"><span class="ticon">Σ</span><span>Totals</span></button>
+  <button type="button" class="tab" data-view="limits"><span class="ticon">⏱</span><span>USFS</span></button>
+  <button type="button" class="tab" data-view="fuel"><span class="ticon">⛽</span><span>Flight Ops</span></button>
   <button type="button" class="tab" data-view="backup"><span class="ticon">☁</span><span>Backup</span></button>
 </nav>
 

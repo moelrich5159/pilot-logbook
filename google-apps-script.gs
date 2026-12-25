@@ -30,7 +30,8 @@ const HEADERS = [
   'Cross-Country', 'Night', 'NVG', 'Actual Inst', 'Sim Inst', 'MTP', 'Day Ldg', 'Night Ldg',
   'Overwater', 'Overwater Hrs', 'Long Line / Vert Ref', 'Long Line Hrs', 'Line Length',
   'Mountain / High-DA', 'Mountain Hrs', 'External Load', 'External Load Hrs', 'Hoist',
-  'Fire / Suppression', 'Alaska', 'Combat', 'Remarks', 'Synced At', 'Category'
+  'Fire / Suppression', 'Alaska', 'Combat', 'Remarks', 'Synced At', 'Category',
+  'Long Line / Bucket', 'Tanked', 'Total Hooks', 'Drops'
 ];
 
 // Column indexes (0-based) that hold numbers / booleans / dates.
@@ -89,7 +90,7 @@ function stampStr_(v) {
   return v === null || v === undefined ? '' : String(v);
 }
 
-/** Map an entry object from the app to a 32-column row (Category in column AF). */
+/** Map an entry object from the app to a 36-column row (Category in column AF; fire sortie columns AG-AJ). */
 function entryToRow_(e, stamp) {
   return [
     String(e.id || ''),
@@ -123,7 +124,11 @@ function entryToRow_(e, stamp) {
     (num_(e.combatHrs) > 0 ? num_(e.combatHrs) : bool_(e.combat)),
     e.remarks || '',
     stamp,
-    category_(e.category)
+    category_(e.category),
+    num_(e.longLineHrs) || '',
+    num_(e.tankedHrs) || '',
+    num_(e.hooks) || '',
+    num_(e.drops) || ''
   ];
 }
 
@@ -161,7 +166,10 @@ function rowToEntry_(r) {
     combatHrs: (typeof r[28] === 'number' && r[28] > 1) ? r[28] : (Number(r[28]) > 1 ? Number(r[28]) : 0),
     remarks: String(r[29] || ''),
     syncedAt: stampStr_(r[30]),
-    category: category_(r[31])
+    category: category_(r[31]),
+    tankedHrs: num_(r[33]),
+    hooks: num_(r[34]),
+    drops: num_(r[35])
   };
 }
 

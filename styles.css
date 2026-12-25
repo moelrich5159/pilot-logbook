@@ -186,3 +186,82 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-tem
 .rollblocktitle{font-weight:800;color:#FB4F14;margin:0 0 4px}
 .rollblock table{width:100%}
 .rollblock td:last-child{text-align:right;font-weight:700}
+
+/* ---- AB-14: fire sortie fields, split day, USFS limits, fuel burn ---- */
+nav.tabs{grid-template-columns:repeat(6,1fr)}
+.tab{font-size:.66rem;padding:6px 1px}
+.tab .ticon{font-size:1.15rem}
+.modeswitch{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#07111E;border:1px solid #000;border-radius:14px;padding:4px;margin-bottom:12px}
+.modebtn{border:1px solid transparent;background:transparent;color:#cbd5e1;border-radius:10px;min-height:44px;font-weight:800}
+.modebtn.active{background:#FB4F14;color:#fff;border-color:#000}
+body:not(.dark) .modeswitch{background:#0A192F}
+#flightForm.splitmode .singleonly{display:none!important}
+.fireline{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+.fireline .field{margin-bottom:10px}
+.fireline .copybtn{margin-bottom:10px;white-space:nowrap;background:var(--bluebg);color:var(--blue)}
+.firehint{margin:0}
+details.morefields>summary{cursor:pointer;list-style:none;padding:2px 0}
+details.morefields>summary::-webkit-details-marker{display:none}
+details.morefields>summary .cardtitle{display:inline;color:#FB4F14}
+details.morefields>summary::after{content:' ▾';color:#FB4F14;font-weight:800}
+details.morefields[open]>summary::after{content:' ▴'}
+details.morefields .card.inner{margin-top:10px;box-shadow:none}
+details.morefields .card{margin-top:10px}
+.remainbox{border-radius:12px;padding:12px;text-align:center;font-weight:800;font-size:1.05rem;border:2px solid #000;background:var(--input)}
+.remainbox.ok{background:var(--greenbg);color:var(--green)}
+.remainbox.under{background:var(--amberbg);color:#FB4F14}
+.remainbox.over{background:var(--redbg);color:var(--red)}
+.sphead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;color:#FB4F14}
+.sphead .linkbtn{padding:4px 6px}
+.spcopy{display:flex;gap:8px;margin:-2px 0 10px}
+.spcopy .btn{flex:1;background:var(--bluebg);color:var(--blue)}
+.spfill{width:100%}
+.limcard{border-left:6px solid #22c55e}
+.limcard.amber{border-left-color:#f59e0b}
+.limcard.red{border-left-color:#ef4444}
+.limtop{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.limlabel{font-weight:800;text-transform:uppercase;letter-spacing:.04em;font-size:.82rem;color:var(--muted)}
+.limstat{font-size:.7rem;font-weight:800;padding:3px 8px;border-radius:999px;border:1px solid #000}
+.limstat.green{background:#14532d;color:#bbf7d0}
+.limstat.amber{background:#78350f;color:#fde68a}
+.limstat.red{background:#7f1d1d;color:#fecaca}
+.limbig{font-size:2.1rem;font-weight:900;margin:4px 0 6px;color:#FB4F14}
+.limbig small{font-size:1rem;color:var(--muted);font-weight:700}
+.limbar{height:12px;border-radius:999px;background:rgba(148,163,184,.25);border:1px solid #000;overflow:hidden}
+.limfill{height:100%;background:#22c55e}
+.limfill.amber{background:#f59e0b}
+.limfill.red{background:#ef4444}
+.limsub{font-size:.84rem;margin-top:6px;color:var(--text)}
+tr.todayrow td{font-weight:800}
+table.data.ref td,table.data.ref th{white-space:normal;text-align:left;vertical-align:top}
+table.data.ref td:first-child{font-weight:800;min-width:92px}
+table.data.ref td:last-child{white-space:nowrap;font-weight:700}
+.center{text-align:center}
+#fbWheelWrap{position:relative}
+.wheel{height:220px;overflow-y:auto;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;border:1px solid #000;border-radius:14px;background:var(--input);position:relative;scrollbar-width:none}
+.wheel::-webkit-scrollbar{display:none}
+.wheelpad{height:88px}
+.wheelitem{height:44px;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;font-size:1.25rem;font-weight:700;color:var(--muted);cursor:pointer}
+.wheelitem.sel{color:#FB4F14;font-weight:900;font-size:1.5rem}
+.wheelbar{pointer-events:none;position:absolute;left:8px;right:8px;top:88px;height:44px;border-top:2px solid #FB4F14;border-bottom:2px solid #FB4F14;border-radius:8px;background:rgba(251,79,20,.08)}
+.timerread{font-size:2.6rem;font-weight:900;text-align:center;letter-spacing:.04em;color:#FB4F14;font-variant-numeric:tabular-nums;margin:6px 0}
+.fuelout{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.fout{background:var(--card);border:1px solid #000;border-radius:14px;padding:12px;text-align:center}
+.fout .l{font-size:.74rem;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.fout .v{font-size:1.7rem;font-weight:900;margin-top:4px}
+.fout .u{font-size:.74rem;color:var(--muted);font-weight:700}
+.fout.hero{grid-column:1 / -1;background:#07111E;border:2px solid #FB4F14}
+.fout.hero .v{font-size:3rem;color:#FB4F14}
+.fout.hero .l,.fout.hero .u{color:#e2e8f0}
+.fout.reserve{border:2px solid #FB4F14}
+body:not(.dark) .fout.hero{background:#0A192F}
+body:not(.dark) .fout.hero .v{color:#FB4F14}
+@media print{nav.tabs{display:none}}
+.opsection{margin:14px 2px 8px;font-size:.9rem;text-transform:uppercase;letter-spacing:.06em;color:#FB4F14;font-weight:900}
+.dipcount{font-size:4.2rem;font-weight:900;text-align:center;color:#FB4F14;line-height:1.05;margin-top:4px;font-variant-numeric:tabular-nums}
+.dipbtn{display:flex;width:100%;min-height:96px;margin:10px 0 4px;font-size:1.7rem;font-weight:900;letter-spacing:.03em;background:#FB4F14;border:3px solid #000;color:#fff;border-radius:18px;box-shadow:0 4px 0 #000}
+.dipbtn:active{transform:translateY(3px);box-shadow:0 1px 0 #000}
+.diprow{display:flex;justify-content:space-between;padding:8px 4px;border-bottom:1px solid rgba(148,163,184,.35);font-size:1rem}
+.diprow strong{color:#FB4F14}
+.diplog{margin:8px 0}
+.diplog summary{cursor:pointer;font-weight:700;color:var(--muted)}
