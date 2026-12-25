@@ -1,0 +1,1048 @@
+/* Helicopter Digital Logbook — offline-first PWA.
+ * All flight data lives only in this browser's localStorage and (optionally)
+ * the pilot's private Google Sheet via their own Apps Script web app.
+ * No personal data, sheet IDs or tokens are stored in this code. */
+(function () {
+  'use strict';
+
+  var LS = {
+    entries: 'hlog.entries.v1',
+    deleted: 'hlog.deleted.v1',
+    settings: 'hlog.settings.v1',
+    types: 'hlog.customTypes.v1',
+    theme: 'hlog.theme.v1',
+    tails: 'hlog.tails.v1',
+    lastTail: 'hlog.lastTail.v1'
+  };
+  var BASE_TYPES = ['S-70', 'UH-60', 'Bell 206', 'Bell 205'];
+  var CSV_HEADERS = ['Entry ID', 'Date', 'Aircraft Type', 'Tail / Reg', 'Route', 'Total Hrs', 'PIC', 'SIC',
+    'Cross-Country', 'Night', 'NVG', 'Actual Inst', 'Sim Inst', 'MTP', 'Day Ldg', 'Night Ldg',
+    'Overwater', 'Overwater Hrs', 'Long Line / Vert Ref', 'Long Line Hrs', 'Line Length',
+    'Mountain / High-DA', 'Mountain Hrs', 'External Load', 'External Load Hrs', 'Hoist',
+    'Fire / Suppression', 'Alaska', 'Combat', 'Remarks', 'Synced At', 'Category'];
+  var FILTERS = ['All', 'S-70', 'Bell 206', 'Bell 205', 'Fixed Wing', 'Overwater', 'Long Line', 'Mountain', 'NVG', 'XC', 'Alaska', 'Unsynced'];
+
+  var state = {
+    entries: [],
+    deleted: [],
+    settings: { sheetUrl: '', scriptUrl: '', token: '', autoSync: true },
+    customTypes: [],
+    tails: [],
+    lastTail: '',
+    view: 'log',
+    filter: 'All',
+    search: '',
+    editingId: null,
+    modalId: null,
+    syncing: false
+  };
+
+  // ---------------- utils ----------------
+  function $(id) { return document.getElementById(id); }
+  function load(key, fallback) {
+    try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
+  }
+  function save(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+    catch (e) { toast('Could not save on this device: ' + e.message); return false; }
+  }
+  function num(v) {
+    if (v === '' || v === null || v === undefined) return 0;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    var n = parseFloat(String(v).replace(',', '.'));
+    return isNaN(n) ? 0 : Math.round(n * 10) / 10;
+  }
+  function int(v) { var n = parseInt(v, 10); return isNaN(n) ? 0 : n; }
+  function bool(v) {
+    if (v === true) return true;
+    var s = String(v === null || v === undefined ? '' : v).trim().toUpperCase();
+    return s === 'TRUE' || s === 'YES' || s === 'Y' || s === 'X' || s === '1' || s === '✓';
+  }
+  function fmt(n) { return (Math.round((n || 0) * 10) / 10).toFixed(1); }
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function todayISO() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function nowISO() { return new Date().toISOString(); }
+  function uid() {
+    var r = '';
+    try { var a = new Uint8Array(6); crypto.getRandomValues(a); for (var i = 0; i < a.length; i++) r += pad(a[i].toString(16)).slice(-2); }
+    catch (e) { r = Math.random().toString(16).slice(2, 14); }
+    return 'FL-' + Date.now().toString(36).toUpperCase() + '-' + r.toUpperCase();
+  }
+  function normalizeDate(v) {
+    if (v === null || v === undefined || v === '') return '';
+    if (typeof v === 'number') { // spreadsheet serial date
+      var d = new Date(Math.round((v - 25569) * 86400 * 1000));
+      return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+    }
+    var s = String(v).trim();
+    var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]);
+    m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+    if (m) { var y = +m[3]; if (y < 100) y += y > 50 ? 1900 : 2000; return y + '-' + pad(+m[1]) + '-' + pad(+m[2]); }
+    var d2 = new Date(s);
+    if (!isNaN(d2.getTime())) return d2.getFullYear() + '-' + pad(d2.getMonth() + 1) + '-' + pad(d2.getDate());
+    return s;
+  }
+  var toastTimer;
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2800);
+  }
+  function download(filename, text, mime) {
+    var blob = new Blob([text], { type: mime || 'text/plain' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+    setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
+  }
+
+  // ---------------- persistence ----------------
+  function persistEntries() { save(LS.entries, state.entries); save(LS.deleted, state.deleted); }
+  function persistSettings() { save(LS.settings, state.settings); }
+
+  function normalizeEntry(e) {
+    var o = {
+      id: String(e.id || uid()),
+      date: normalizeDate(e.date),
+      aircraftType: String(e.aircraftType || '').trim(),
+      category: normCategory(e.category),
+      tail: String(e.tail || '').trim(),
+      route: String(e.route || '').trim(),
+      totalHrs: num(e.totalHrs), pic: num(e.pic), sic: num(e.sic), xc: num(e.xc),
+      night: num(e.night), nvg: num(e.nvg), actualInst: num(e.actualInst), simInst: num(e.simInst), mtp: num(e.mtp),
+      dayLdg: int(e.dayLdg), nightLdg: int(e.nightLdg),
+      overwater: bool(e.overwater), overwaterHrs: num(e.overwaterHrs),
+      longLine: bool(e.longLine), longLineHrs: num(e.longLineHrs), lineLength: String(e.lineLength || '').trim(),
+      mountain: bool(e.mountain), mountainHrs: num(e.mountainHrs),
+      externalLoad: bool(e.externalLoad), externalLoadHrs: num(e.externalLoadHrs),
+      hoist: bool(e.hoist), fire: bool(e.fire), alaska: bool(e.alaska), combat: bool(e.combat),
+      remarks: String(e.remarks || ''),
+      syncedAt: e.syncedAt ? String(e.syncedAt) : '',
+      dirty: e.dirty === undefined ? true : !!e.dirty,
+      updatedAt: e.updatedAt || nowISO()
+    };
+    // Hours logged imply the flag.
+    if (o.overwaterHrs > 0) o.overwater = true;
+    if (o.longLineHrs > 0) o.longLine = true;
+    if (o.mountainHrs > 0) o.mountain = true;
+    if (o.externalLoadHrs > 0) o.externalLoad = true;
+    return o;
+  }
+  function normCategory(v) {
+    if (v === true) return 'Fixed Wing';
+    var s = String(v === null || v === undefined ? '' : v).trim().toLowerCase();
+    if (s.indexOf('fixed') >= 0 || s.indexOf('asel') >= 0 || s.indexOf('airplane') >= 0 || s.indexOf('plane') >= 0 || s === 'fw') return 'Fixed Wing';
+    return 'Rotorcraft';
+  }
+  function isFW(e) { return e.category === 'Fixed Wing'; }
+  function sortEntries() {
+    state.entries.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return (a.updatedAt || '') < (b.updatedAt || '') ? -1 : 1;
+    });
+  }
+  function syncConfigured() { return !!(state.settings.scriptUrl && state.settings.token); }
+  function entryStatus(e) {
+    if (!e.dirty && e.syncedAt) return 'synced';
+    if (syncConfigured()) return 'pending';
+    return 'local';
+  }
+  function statusLabel(s) { return s === 'synced' ? 'Synced' : s === 'pending' ? 'Pending Sync' : 'Local'; }
+  function pendingEntries() { return state.entries.filter(function (e) { return e.dirty || !e.syncedAt; }); }
+
+  // ---------------- navigation ----------------
+  function showView(v) {
+    state.view = v;
+    ['log', 'history', 'totals', 'backup'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v); });
+    if (v === 'history') renderHistory();
+    if (v === 'totals') renderTotals();
+    if (v === 'backup') renderBackup();
+    window.scrollTo(0, 0);
+  }
+
+  // ---------------- aircraft types ----------------
+  function allTypes() {
+    var list = BASE_TYPES.slice();
+    state.customTypes.forEach(function (t) { if (list.indexOf(t) < 0) list.push(t); });
+    state.entries.forEach(function (e) { if (e.aircraftType && list.indexOf(e.aircraftType) < 0) list.push(e.aircraftType); });
+    return list;
+  }
+  function renderTypeSelect(selected) {
+    var sel = $('fType');
+    var cur = selected || sel.value || 'S-70';
+    var html = allTypes().map(function (t) { return '<option value="' + esc(t) + '">' + esc(t) + '</option>'; }).join('');
+    html += '<option value="__custom">+ Add Custom Type</option>';
+    sel.innerHTML = html;
+    if (cur && cur !== '__custom') {
+      if (!Array.prototype.some.call(sel.options, function (o) { return o.value === cur; })) {
+        sel.insertAdjacentHTML('afterbegin', '<option value="' + esc(cur) + '">' + esc(cur) + '</option>');
+      }
+      sel.value = cur;
+    }
+  }
+  function cleanTail(t) { return String(t || '').trim().toUpperCase(); }
+  function allTails() {
+    var list = [];
+    function add(t) { t = cleanTail(t); if (t && list.indexOf(t) < 0) list.push(t); }
+    state.tails.forEach(add);
+    // Most recently flown tails first, then the rest.
+    for (var i = state.entries.length - 1; i >= 0; i--) add(state.entries[i].tail);
+    return list;
+  }
+  function rememberTail(t, makeLast) {
+    t = cleanTail(t);
+    if (!t) return;
+    if (state.tails.indexOf(t) < 0) { state.tails.push(t); save(LS.tails, state.tails); }
+    if (makeLast) { state.lastTail = t; save(LS.lastTail, t); }
+  }
+  function collectTailsFromEntries() {
+    var changed = false;
+    state.entries.forEach(function (e) {
+      var t = cleanTail(e.tail);
+      if (t && state.tails.indexOf(t) < 0) { state.tails.push(t); changed = true; }
+    });
+    if (changed) save(LS.tails, state.tails);
+  }
+  function renderTailSelect(selected) {
+    var sel = $('fTail');
+    var tails = allTails();
+    var cur = selected === undefined ? sel.value : selected;
+    if (cur === undefined || cur === null) cur = '';
+    cur = cur === '__new' ? '__new' : cleanTail(cur);
+    if (cur && cur !== '__new' && tails.indexOf(cur) < 0) tails.unshift(cur);
+    var html = '';
+    if (!tails.length) html += '<option value="">— No tails yet —</option>';
+    html += tails.map(function (t) { return '<option value="' + esc(t) + '">' + esc(t) + '</option>'; }).join('');
+    html += '<option value="__new">+ Add New Tail…</option>';
+    sel.innerHTML = html;
+    if (!tails.length) cur = '__new';
+    else if (!cur || (cur !== '__new' && tails.indexOf(cur) < 0)) cur = tails[0];
+    sel.value = cur;
+    $('newTailRow').classList.toggle('hidden', cur !== '__new');
+  }
+  // Tail chosen on the form: from the dropdown, or the inline new-tail input.
+  function formTail() {
+    var v = $('fTail').value;
+    if (v === '__new' || v === '') return cleanTail($('newTailInput').value);
+    return cleanTail(v);
+  }
+  function addTailFromInput() {
+    var t = cleanTail($('newTailInput').value);
+    if (!t) { toast('Type a tail number first'); $('newTailInput').focus(); return; }
+    rememberTail(t, true);
+    $('newTailInput').value = '';
+    renderTailSelect(t);
+    toast('Tail ' + t + ' saved');
+  }
+
+  // ---------------- form ----------------
+  var FLAG_FIELDS = {
+    overwater: { cb: 'fOverwater', hrs: 'fOverwaterHrs' },
+    longLine: { cb: 'fLongLine', hrs: 'fLongLineHrs' },
+    mountain: { cb: 'fMountain', hrs: 'fMountainHrs' },
+    externalLoad: { cb: 'fExternalLoad', hrs: 'fExternalLoadHrs' }
+  };
+  function refreshToggleUI() {
+    Array.prototype.forEach.call(document.querySelectorAll('.toggle'), function (card) {
+      var cb = card.querySelector('input[type=checkbox]');
+      card.classList.toggle('on', cb.checked);
+      var sub = card.querySelector('.subhrs');
+      if (sub) sub.classList.toggle('hidden', !cb.checked);
+    });
+  }
+  function resetForm() {
+    state.editingId = null;
+    $('flightForm').reset();
+    $('entryId').value = '';
+    $('fDate').value = todayISO();
+    renderTypeSelect('S-70');
+    $('fFixedWing').checked = false;
+    $('customTypeRow').classList.add('hidden');
+    $('logTitle').textContent = 'Log Flight';
+    $('saveBtn').textContent = 'Save Flight';
+    $('cancelEditBtn').classList.add('hidden');
+    $('formWarn').classList.add('hidden');
+    refreshToggleUI();
+    $('newTailInput').value = '';
+    renderTailSelect(state.lastTail || undefined);
+  }
+  function setVal(id, v) { $(id).value = (v === 0 || v) ? v : ''; }
+  function loadEntryIntoForm(e) {
+    state.editingId = e.id;
+    $('entryId').value = e.id;
+    $('fDate').value = e.date;
+    renderTypeSelect(e.aircraftType || 'S-70');
+    $('fFixedWing').checked = isFW(e);
+    renderTailSelect(cleanTail(e.tail) || ''); $('fRoute').value = e.route;
+    setVal('fTotal', e.totalHrs || '');
+    setVal('fPic', e.pic || ''); setVal('fSic', e.sic || ''); setVal('fXc', e.xc || '');
+    setVal('fNight', e.night || ''); setVal('fNvg', e.nvg || ''); setVal('fActualInst', e.actualInst || '');
+    setVal('fSimInst', e.simInst || ''); setVal('fMtp', e.mtp || '');
+    setVal('fDayLdg', e.dayLdg || ''); setVal('fNightLdg', e.nightLdg || '');
+    $('fOverwater').checked = e.overwater; setVal('fOverwaterHrs', e.overwaterHrs || '');
+    $('fLongLine').checked = e.longLine; setVal('fLongLineHrs', e.longLineHrs || ''); $('fLineLength').value = e.lineLength || '';
+    $('fMountain').checked = e.mountain; setVal('fMountainHrs', e.mountainHrs || '');
+    $('fExternalLoad').checked = e.externalLoad; setVal('fExternalLoadHrs', e.externalLoadHrs || '');
+    $('fHoist').checked = e.hoist; $('fFire').checked = e.fire; $('fAlaska').checked = e.alaska; $('fCombat').checked = e.combat;
+    $('fRemarks').value = e.remarks;
+    $('logTitle').textContent = 'Edit Flight';
+    $('saveBtn').textContent = 'Update Flight';
+    $('cancelEditBtn').classList.remove('hidden');
+    refreshToggleUI();
+    showView('log');
+  }
+  function readForm() {
+    var type = $('fType').value;
+    var e = {
+      id: state.editingId || uid(),
+      date: $('fDate').value,
+      aircraftType: type === '__custom' ? '' : type,
+      category: $('fFixedWing').checked ? 'Fixed Wing' : 'Rotorcraft',
+      tail: formTail(),
+      route: $('fRoute').value.trim(),
+      totalHrs: num($('fTotal').value),
+      pic: num($('fPic').value), sic: num($('fSic').value), xc: num($('fXc').value),
+      night: num($('fNight').value), nvg: num($('fNvg').value), actualInst: num($('fActualInst').value),
+      simInst: num($('fSimInst').value), mtp: num($('fMtp').value),
+      dayLdg: int($('fDayLdg').value), nightLdg: int($('fNightLdg').value),
+      overwater: $('fOverwater').checked, overwaterHrs: $('fOverwater').checked ? num($('fOverwaterHrs').value) : 0,
+      longLine: $('fLongLine').checked, longLineHrs: $('fLongLine').checked ? num($('fLongLineHrs').value) : 0,
+      lineLength: $('fLongLine').checked ? $('fLineLength').value : '',
+      mountain: $('fMountain').checked, mountainHrs: $('fMountain').checked ? num($('fMountainHrs').value) : 0,
+      externalLoad: $('fExternalLoad').checked, externalLoadHrs: $('fExternalLoad').checked ? num($('fExternalLoadHrs').value) : 0,
+      hoist: $('fHoist').checked, fire: $('fFire').checked, alaska: $('fAlaska').checked, combat: $('fCombat').checked,
+      remarks: $('fRemarks').value.trim(),
+      dirty: true,
+      updatedAt: nowISO()
+    };
+    return e;
+  }
+  function validate(e) {
+    var errs = [];
+    if (!e.date) errs.push('Date is required.');
+    if (!e.aircraftType) errs.push('Choose an aircraft type.');
+    if (!(e.totalHrs > 0)) errs.push('Enter total flight time.');
+    var warn = [];
+    if (e.pic + e.sic > e.totalHrs + 0.05) warn.push('PIC + SIC exceeds total time.');
+    ['night', 'nvg', 'xc', 'mtp'].forEach(function (k) { if (e[k] > e.totalHrs + 0.05) warn.push(k.toUpperCase() + ' exceeds total time.'); });
+    return { errs: errs, warn: warn };
+  }
+  function onSave(ev) {
+    ev.preventDefault();
+    var e = readForm();
+    var v = validate(e);
+    var box = $('formWarn');
+    if (v.errs.length) { box.textContent = v.errs.join(' '); box.classList.remove('hidden'); return; }
+    if (v.warn.length && !box.dataset.confirmed) {
+      box.textContent = v.warn.join(' ') + ' Tap Save again to keep it anyway.';
+      box.classList.remove('hidden'); box.dataset.confirmed = '1'; return;
+    }
+    delete box.dataset.confirmed;
+    box.classList.add('hidden');
+    var wasEdit = !!state.editingId;
+    if (wasEdit) {
+      var idx = state.entries.findIndex(function (x) { return x.id === e.id; });
+      if (idx >= 0) { e.syncedAt = state.entries[idx].syncedAt; state.entries[idx] = normalizeEntry(e); }
+      else state.entries.push(normalizeEntry(e));
+    } else {
+      e.syncedAt = '';
+      state.entries.push(normalizeEntry(e));
+    }
+    // Re-adding an ID that was deleted cancels the pending deletion.
+    state.deleted = state.deleted.filter(function (id) { return id !== e.id; });
+    sortEntries();
+    persistEntries();
+    rememberTail(e.tail, true);
+    resetForm();
+    updateSyncPill();
+    var msg = (wasEdit ? 'Flight updated' : 'Flight saved') + ' · ' + fmt(e.totalHrs) + ' hrs ' + e.aircraftType;
+    if (syncConfigured() && state.settings.autoSync && navigator.onLine) {
+      toast(msg + ' · syncing…');
+      syncPending(true);
+    } else {
+      toast(msg + (syncConfigured() ? ' · pending sync' : ' · saved on this device'));
+    }
+  }
+
+  // ---------------- history ----------------
+  function renderPills() {
+    var types = allTypes();
+    var list = FILTERS.slice();
+    types.forEach(function (t) { if (list.indexOf(t) < 0 && t !== 'UH-60') list.push(t); });
+    if (list.indexOf('UH-60') < 0) list.splice(2, 0, 'UH-60');
+    $('filterPills').innerHTML = list.map(function (f) {
+      return '<button type="button" class="pill' + (state.filter === f ? ' active' : '') + '" data-filter="' + esc(f) + '">' + esc(f) + '</button>';
+    }).join('');
+  }
+  function matchesFilter(e, f) {
+    switch (f) {
+      case 'All': return true;
+      case 'Overwater': return e.overwater;
+      case 'Long Line': return e.longLine;
+      case 'Mountain': return e.mountain;
+      case 'NVG': return e.nvg > 0;
+      case 'XC': return e.xc > 0;
+      case 'Alaska': return e.alaska;
+      case 'Fixed Wing': return isFW(e);
+      case 'Unsynced': return entryStatus(e) !== 'synced';
+      default: return e.aircraftType === f;
+    }
+  }
+  function renderHistory() {
+    renderPills();
+    var q = state.search.trim().toLowerCase();
+    var list = state.entries.filter(function (e) { return matchesFilter(e, state.filter); });
+    if (q) list = list.filter(function (e) {
+      return [e.date, e.aircraftType, e.category, e.tail, e.route, e.remarks, e.lineLength].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+    list = list.slice().reverse();
+    var hrs = list.reduce(function (s, e) { return s + e.totalHrs; }, 0);
+    $('histCount').textContent = list.length + ' flight' + (list.length === 1 ? '' : 's') + ' · ' + fmt(hrs) + ' hrs';
+    if (!list.length) {
+      $('entryList').innerHTML = '<div class="empty">' + (state.entries.length ? 'No flights match this filter.' : 'No flights logged yet. Use “Log Flight” to add your first entry.') + '</div>';
+      return;
+    }
+    $('entryList').innerHTML = list.map(function (e) {
+      var tags = [];
+      if (e.pic) tags.push('PIC ' + fmt(e.pic));
+      if (e.sic) tags.push('SIC ' + fmt(e.sic));
+      if (e.xc) tags.push('XC ' + fmt(e.xc));
+      if (e.night) tags.push('Night ' + fmt(e.night));
+      if (e.nvg) tags.push('NVG ' + fmt(e.nvg));
+      if (e.overwater) tags.push('Overwater ' + fmt(e.overwaterHrs));
+      if (e.longLine) tags.push('Long Line ' + fmt(e.longLineHrs) + (e.lineLength ? ' (' + e.lineLength + ')' : ''));
+      if (e.mountain) tags.push('Mountain ' + fmt(e.mountainHrs));
+      if (e.externalLoad) tags.push('Ext Load ' + fmt(e.externalLoadHrs));
+      if (e.hoist) tags.push('Hoist');
+      if (e.fire) tags.push('Fire');
+      if (e.alaska) tags.push('Alaska');
+      if (e.combat) tags.push('Combat');
+      if (e.mtp) tags.push('MTP ' + fmt(e.mtp));
+      var st = entryStatus(e);
+      return '<div class="entry" data-id="' + esc(e.id) + '">' +
+        '<div><div class="d">' + esc(e.date) + ' · ' + esc(e.aircraftType || '—') + (e.tail ? ' · ' + esc(e.tail) : '') + (isFW(e) ? ' · Fixed Wing' : '') + '</div>' +
+        '<div class="meta">' + esc(e.route || '') + (e.remarks ? (e.route ? ' · ' : '') + esc(e.remarks) : '') + '</div></div>' +
+        '<div><div class="hrs">' + fmt(e.totalHrs) + '</div><div style="text-align:right"><span class="badge ' + st + '">' + statusLabel(st) + '</span></div></div>' +
+        (tags.length ? '<div class="tags">' + tags.map(function (t) { return '<span class="tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
+        '</div>';
+    }).join('');
+  }
+  function openModal(id) {
+    var e = state.entries.find(function (x) { return x.id === id; });
+    if (!e) return;
+    state.modalId = id;
+    var rows = [
+      ['Date', e.date], ['Aircraft', e.aircraftType], ['Category', e.category || 'Rotorcraft'], ['Tail / Reg', e.tail], ['Route', e.route],
+      ['Total Hrs', fmt(e.totalHrs)], ['PIC', fmt(e.pic)], ['SIC', fmt(e.sic)], ['Cross-Country', fmt(e.xc)],
+      ['Night (Unaided)', fmt(e.night)], ['NVG', fmt(e.nvg)], ['Actual Inst', fmt(e.actualInst)], ['Sim Inst', fmt(e.simInst)],
+      ['MTP', fmt(e.mtp)], ['Day / Night Ldg', e.dayLdg + ' / ' + e.nightLdg],
+      ['Overwater', e.overwater ? 'Yes · ' + fmt(e.overwaterHrs) : 'No'],
+      ['Long Line / Vert Ref', e.longLine ? 'Yes · ' + fmt(e.longLineHrs) + (e.lineLength ? ' · ' + e.lineLength : '') : 'No'],
+      ['Mountain / High-DA', e.mountain ? 'Yes · ' + fmt(e.mountainHrs) : 'No'],
+      ['External Load', e.externalLoad ? 'Yes · ' + fmt(e.externalLoadHrs) : 'No'],
+      ['Hoist', e.hoist ? 'Yes' : 'No'], ['Fire / Suppression', e.fire ? 'Yes' : 'No'],
+      ['Alaska', e.alaska ? 'Yes' : 'No'], ['Combat', e.combat ? 'Yes' : 'No'],
+      ['Sync', statusLabel(entryStatus(e)) + (e.syncedAt ? ' · ' + e.syncedAt : '')], ['Entry ID', e.id]
+    ];
+    $('entryDetail').innerHTML = '<h3 style="margin-top:0">' + esc(e.date) + ' · ' + esc(e.aircraftType) + '</h3><div class="detailgrid">' +
+      rows.map(function (r) { return '<div><span>' + esc(r[0]) + '</span>' + esc(r[1] || '—') + '</div>'; }).join('') +
+      '</div>' + (e.remarks ? '<p><b>Remarks:</b> ' + esc(e.remarks) + '</p>' : '');
+    $('entryModal').classList.remove('hidden');
+  }
+  function closeModal() { $('entryModal').classList.add('hidden'); state.modalId = null; }
+  function deleteEntry(id) {
+    var e = state.entries.find(function (x) { return x.id === id; });
+    if (!e) return;
+    if (!confirm('Delete flight on ' + e.date + ' (' + fmt(e.totalHrs) + ' hrs ' + e.aircraftType + ')? This cannot be undone.')) return;
+    state.entries = state.entries.filter(function (x) { return x.id !== id; });
+    if (e.syncedAt && state.deleted.indexOf(id) < 0) state.deleted.push(id);
+    persistEntries();
+    closeModal();
+    renderHistory(); updateSyncPill();
+    toast('Flight deleted' + (e.syncedAt && syncConfigured() ? ' · will be removed from Google Sheet on next sync' : ''));
+    if (e.syncedAt && syncConfigured() && state.settings.autoSync && navigator.onLine) syncPending(true);
+  }
+
+  // ---------------- totals ----------------
+  function computeTotals(list) {
+    var t = { total: 0, pic: 0, sic: 0, xc: 0, night: 0, nvg: 0, actualInst: 0, simInst: 0, mtp: 0, dayLdg: 0, nightLdg: 0,
+      overwaterHrs: 0, longLineHrs: 0, mountainHrs: 0, externalLoadHrs: 0,
+      overwater: 0, longLine: 0, mountain: 0, externalLoad: 0, hoist: 0, fire: 0, alaska: 0, combat: 0, flights: list.length,
+      rotor: 0, fixedWing: 0, rotorFlights: 0, fwFlights: 0 };
+    list.forEach(function (e) {
+      t.total += e.totalHrs; t.pic += e.pic; t.sic += e.sic; t.xc += e.xc; t.night += e.night; t.nvg += e.nvg;
+      t.actualInst += e.actualInst; t.simInst += e.simInst; t.mtp += e.mtp; t.dayLdg += e.dayLdg; t.nightLdg += e.nightLdg;
+      t.overwaterHrs += e.overwaterHrs; t.longLineHrs += e.longLineHrs; t.mountainHrs += e.mountainHrs; t.externalLoadHrs += e.externalLoadHrs;
+      if (e.overwater) t.overwater++; if (e.longLine) t.longLine++; if (e.mountain) t.mountain++; if (e.externalLoad) t.externalLoad++;
+      if (isFW(e)) { t.fixedWing += e.totalHrs; t.fwFlights++; } else { t.rotor += e.totalHrs; t.rotorFlights++; }
+      if (e.hoist) t.hoist++; if (e.fire) t.fire++; if (e.alaska) t.alaska++; if (e.combat) t.combat++;
+    });
+    return t;
+  }
+  function typeBreakdown() {
+    var map = {};
+    allTypes().forEach(function (t) { map[t] = []; });
+    state.entries.forEach(function (e) { var k = e.aircraftType || 'Other'; (map[k] = map[k] || []).push(e); });
+    return Object.keys(map).map(function (k) { var t = computeTotals(map[k]); t.type = k; return t; });
+  }
+  function renderTotals() {
+    var t = computeTotals(state.entries);
+    var kpis = [
+      ['Total Time', fmt(t.total)], ['PIC', fmt(t.pic)], ['SIC', fmt(t.sic)], ['Cross-Country', fmt(t.xc)],
+      ['Night (Unaided)', fmt(t.night)], ['NVG', fmt(t.nvg)], ['Overwater', fmt(t.overwaterHrs)], ['Long Line / Vert Ref', fmt(t.longLineHrs)],
+      ['Mountain / High-DA', fmt(t.mountainHrs)], ['External Load', fmt(t.externalLoadHrs)], ['MTP', fmt(t.mtp)],
+      ['Landings (Day / Night)', t.dayLdg + ' / ' + t.nightLdg], ['Rotorcraft', fmt(t.rotor)], ['Fixed Wing', fmt(t.fixedWing)]
+    ];
+    $('kpiGrid').innerHTML = kpis.map(function (k) { return '<div class="kpi"><div class="v">' + k[1] + '</div><div class="l">' + k[0] + '</div></div>'; }).join('');
+    var counts = [['Flights', t.flights], ['Overwater Flights', t.overwater], ['Long Line Flights', t.longLine], ['Mountain Flights', t.mountain],
+      ['Ext Load Flights', t.externalLoad], ['Hoist Flights', t.hoist], ['Fire Flights', t.fire], ['Alaska Flights', t.alaska], ['Combat Flights', t.combat],
+      ['Actual Inst', fmt(t.actualInst)], ['Sim Inst', fmt(t.simInst)]];
+    $('countGrid').innerHTML = counts.map(function (k) { return '<div class="kpi"><div class="v">' + k[1] + '</div><div class="l">' + k[0] + '</div></div>'; }).join('');
+    var rows = typeBreakdown();
+    var html = '<thead><tr><th>Type</th><th>Total</th><th>PIC</th><th>SIC</th><th>XC</th><th>NVG</th><th>Mtn</th><th>LL</th><th>O/W</th><th>Flts</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      html += '<tr><td>' + esc(r.type) + '</td><td>' + fmt(r.total) + '</td><td>' + fmt(r.pic) + '</td><td>' + fmt(r.sic) + '</td><td>' + fmt(r.xc) + '</td><td>' + fmt(r.nvg) + '</td><td>' + fmt(r.mountainHrs) + '</td><td>' + fmt(r.longLineHrs) + '</td><td>' + fmt(r.overwaterHrs) + '</td><td>' + r.flights + '</td></tr>';
+    });
+    html += '<tr class="total"><td>Total</td><td>' + fmt(t.total) + '</td><td>' + fmt(t.pic) + '</td><td>' + fmt(t.sic) + '</td><td>' + fmt(t.xc) + '</td><td>' + fmt(t.nvg) + '</td><td>' + fmt(t.mountainHrs) + '</td><td>' + fmt(t.longLineHrs) + '</td><td>' + fmt(t.overwaterHrs) + '</td><td>' + t.flights + '</td></tr></tbody>';
+    $('typeTable').innerHTML = html;
+    buildPrint();
+  }
+
+  // Jeppesen-style printed pages: 14 entry rows per landscape page, grouped headers,
+  // and TOTALS THIS PAGE / AMT. FORWARDED / TOTALS TO DATE footer rows with the
+  // certification + PILOT'S SIGNATURE box at the bottom right of every page.
+  var JCOLS = [
+    { k: 'date', w: 5.2 }, { k: 'aircraftType', w: 5.2 }, { k: 'tail', w: 5.6 }, { k: 'from', w: 5.6 }, { k: 'to', w: 5.6 },
+    { k: 'totalHrs', w: 4.6, n: 1 }, { k: 'fw', w: 4.3, n: 1 }, { k: 'rotor', w: 4.5, n: 1 },
+    { k: 'mountainHrs', w: 4.0, n: 1 }, { k: 'nvg', w: 3.8, n: 1 }, { k: 'overwaterHrs', w: 4.2, n: 1 }, { k: 'longLineHrs', w: 4.2, n: 1 }, { k: 'externalLoadHrs', w: 4.0, n: 1 },
+    { k: 'dayLdg', w: 3.3, n: 0 }, { k: 'nightLdg', w: 3.3, n: 0 },
+    { k: 'night', w: 4.0, n: 1 }, { k: 'actualInst', w: 4.0, n: 1 }, { k: 'simInst', w: 4.0, n: 1 },
+    { k: 'xc', w: 4.2, n: 1 }, { k: 'pic', w: 4.2, n: 1 }, { k: 'sic', w: 4.0, n: 1 }, { k: 'mtp', w: 3.8, n: 1 },
+    { k: 'remarks', w: 19.4 }
+  ];
+  var JNUM = JCOLS.filter(function (c) { return c.n !== undefined; }).map(function (c) { return c.k; });
+  function splitRoute(route) {
+    var s = String(route || '').trim();
+    if (!s) return ['', ''];
+    var m = s.split(/\s*(?:–|—|->|→|-)\s*/);
+    if (m.length >= 2) return [m[0], m.slice(1).join(' – ')];
+    m = s.split(/\s+to\s+/i);
+    if (m.length >= 2) return [m[0], m.slice(1).join(' to ')];
+    return [s, ''];
+  }
+  function jVal(e, k) {
+    if (k === 'fw') return isFW(e) ? e.totalHrs : 0;
+    if (k === 'rotor') return isFW(e) ? 0 : e.totalHrs;
+    return e[k];
+  }
+  function jDate(d) {
+    var m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? (+m[2]) + '/' + (+m[3]) : String(d || '');
+  }
+  function jNumCell(k, v, blankZero) {
+    var c = JCOLS.filter(function (x) { return x.k === k; })[0];
+    if (!v && blankZero) return '<td></td>';
+    return '<td>' + (c.n === 0 ? String(Math.round(v || 0)) : fmt(v)) + '</td>';
+  }
+  function buildPrint() {
+    var list = state.entries.slice();
+    var per = 14;
+    var pages = Math.max(1, Math.ceil(list.length / per));
+    var html = '';
+    var fwd = {};
+    JNUM.forEach(function (k) { fwd[k] = 0; });
+    var colgroup = '<colgroup>' + JCOLS.map(function (c) { return '<col style="width:' + c.w + '%">'; }).join('') + '</colgroup>';
+    var thead = '<thead>' +
+      '<tr class="grp">' +
+        '<th rowspan="2">Date</th><th rowspan="2">Aircraft<br>Make &amp;<br>Model</th><th rowspan="2">Aircraft<br>Ident</th>' +
+        '<th colspan="2">Route of Flight</th>' +
+        '<th rowspan="2" class="vert"><span>Total Duration of Flight</span></th>' +
+        '<th colspan="2">Aircraft Category and Class</th>' +
+        '<th colspan="5">Mission / Custom</th>' +
+        '<th colspan="2">Landings</th>' +
+        '<th colspan="3">Conditions of Flight</th>' +
+        '<th colspan="4">Type of Piloting Time</th>' +
+        '<th rowspan="2">Remarks &amp; Endorsements</th>' +
+      '</tr>' +
+      '<tr class="sub">' +
+        '<th>From</th><th>To</th>' +
+        '<th class="vert"><span>Fixed Wing (ASEL)</span></th><th class="vert"><span>Rotorcraft</span></th>' +
+        '<th class="vert"><span>Mtn / High-DA</span></th><th class="vert"><span>NVG</span></th><th class="vert"><span>Overwater</span></th><th class="vert"><span>Long Line / Vert Ref</span></th><th class="vert"><span>External Load</span></th>' +
+        '<th class="vert"><span>Day</span></th><th class="vert"><span>Night</span></th>' +
+        '<th class="vert"><span>Night</span></th><th class="vert"><span>Actual Instrument</span></th><th class="vert"><span>Simulated Instrument</span></th>' +
+        '<th class="vert"><span>Cross Country</span></th><th class="vert"><span>Pilot in Command</span></th><th class="vert"><span>Second in Command</span></th><th class="vert"><span>Maint. Test Pilot</span></th>' +
+      '</tr></thead>';
+    function footRow(label, totals, blank) {
+      var h = '<tr class="ft"><td class="lbl" colspan="5">' + label + '</td>';
+      JCOLS.slice(5, JCOLS.length - 1).forEach(function (c) { h += blank ? '<td></td>' : jNumCell(c.k, totals[c.k], false); });
+      return h;
+    }
+    for (var p = 0; p < pages; p++) {
+      var chunk = list.slice(p * per, p * per + per);
+      var years = {};
+      chunk.forEach(function (e) { var y = String(e.date || '').slice(0, 4); if (/^\d{4}$/.test(y)) years[y] = true; });
+      var yearTxt = Object.keys(years).sort().join(' / ') || String(new Date().getFullYear());
+      var brought = {};
+      JNUM.forEach(function (k) { brought[k] = fwd[k]; });
+      var pg = {};
+      JNUM.forEach(function (k) { pg[k] = 0; });
+      var body = '';
+      for (var i = 0; i < per; i++) {
+        var e = chunk[i];
+        if (!e) { body += '<tr class="ent">' + JCOLS.map(function () { return '<td>&nbsp;</td>'; }).join('') + '</tr>'; continue; }
+        var rt = splitRoute(e.route);
+        var mission = [];
+        if (e.longLine && e.lineLength) mission.push('LL ' + e.lineLength);
+        if (e.hoist) mission.push('Hoist');
+        if (e.fire) mission.push('Fire');
+        if (e.alaska) mission.push('Alaska');
+        if (e.combat) mission.push('Combat');
+        body += '<tr class="ent">';
+        body += '<td>' + esc(jDate(e.date)) + '</td><td>' + esc(e.aircraftType) + '</td><td>' + esc(e.tail) + '</td>';
+        body += '<td>' + esc(rt[0]) + '</td><td>' + esc(rt[1]) + '</td>';
+        JCOLS.slice(5, JCOLS.length - 1).forEach(function (c) {
+          var v = jVal(e, c.k) || 0;
+          pg[c.k] += v;
+          body += jNumCell(c.k, v, true);
+        });
+        body += '<td class="rmk">' + esc([mission.join(', '), e.remarks].filter(Boolean).join(' — ')) + '</td></tr>';
+      }
+      var toDate = {};
+      JNUM.forEach(function (k) { toDate[k] = brought[k] + pg[k]; fwd[k] = toDate[k]; });
+      var foot = footRow('TOTALS THIS PAGE', pg, false) + '<td class="cert" rowspan="3">' +
+        '<div>I certify that the entries in this log are correct.</div>' +
+        '<div class="sigline"></div><div class="siglbl">PILOT\'S SIGNATURE</div></td></tr>';
+      foot += footRow('AMT. FORWARDED', brought, p === 0) + '</tr>';
+      foot += footRow('TOTALS TO DATE', toDate, false) + '</tr>';
+      html += '<div class="jpage"><div class="jhead"><span class="jy">YEAR ' + esc(yearTxt) + '</span><span class="jt">PILOT LOGBOOK</span><span>Page ' + (p + 1) + ' of ' + pages + '</span></div>' +
+        '<table class="jlog">' + colgroup + thead + '<tbody>' + body + foot + '</tbody></table>' +
+        '<div class="jfoot"><span>Rotorcraft ' + fmt(toDate.rotor) + ' · Fixed Wing ' + fmt(toDate.fw) + ' · Total ' + fmt(toDate.totalHrs) + ' hrs to date</span><span>Printed ' + todayISO() + '</span></div></div>';
+    }
+    $('printTables').innerHTML = html;
+    $('printSummary').innerHTML = '';
+    $('printMeta').textContent = '';
+  }
+
+  // ---------------- CSV / JSON ----------------
+  function csvCell(v) {
+    var s = v === null || v === undefined ? '' : String(v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function entryToCsvRow(e) {
+    return [e.id, e.date, e.aircraftType, e.tail, e.route, fmt(e.totalHrs), fmt(e.pic), fmt(e.sic), fmt(e.xc), fmt(e.night), fmt(e.nvg),
+      fmt(e.actualInst), fmt(e.simInst), fmt(e.mtp), e.dayLdg, e.nightLdg,
+      e.overwater ? 'TRUE' : 'FALSE', fmt(e.overwaterHrs), e.longLine ? 'TRUE' : 'FALSE', fmt(e.longLineHrs), e.lineLength,
+      e.mountain ? 'TRUE' : 'FALSE', fmt(e.mountainHrs), e.externalLoad ? 'TRUE' : 'FALSE', fmt(e.externalLoadHrs),
+      e.hoist ? 'TRUE' : 'FALSE', e.fire ? 'TRUE' : 'FALSE', e.alaska ? 'TRUE' : 'FALSE', e.combat ? 'TRUE' : 'FALSE',
+      e.remarks, e.syncedAt || '', e.category || 'Rotorcraft'];
+  }
+  function exportCsv() {
+    var lines = [CSV_HEADERS.map(csvCell).join(',')];
+    state.entries.forEach(function (e) { lines.push(entryToCsvRow(e).map(csvCell).join(',')); });
+    download('helicopter-logbook-' + todayISO() + '.csv', '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+    ioStatus('CSV exported (' + state.entries.length + ' entries, 32 columns).', 'ok');
+  }
+  function exportJson() {
+    var data = { app: 'Helicopter Digital Logbook', version: 1, exportedAt: nowISO(), entries: state.entries, deletedIds: state.deleted, customTypes: state.customTypes };
+    download('helicopter-logbook-backup-' + todayISO() + '.json', JSON.stringify(data, null, 2), 'application/json');
+    ioStatus('JSON backup exported (' + state.entries.length + ' entries).', 'ok');
+  }
+  function parseCsv(text) {
+    var rows = [], row = [], cur = '', q = false;
+    text = text.replace(/^\ufeff/, '');
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+        else cur += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(cur); cur = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(cur); rows.push(row); row = []; cur = '';
+      } else cur += c;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (x) { return String(x).trim() !== ''; }); });
+  }
+  var HEADER_MAP = {
+    'entry id': 'id', 'id': 'id', 'date': 'date', 'aircraft type': 'aircraftType', 'type': 'aircraftType', 'make / model': 'aircraftType', 'aircraft': 'aircraftType',
+    'tail / reg': 'tail', 'tail': 'tail', 'reg': 'tail', 'aircraft ident': 'tail', 'route': 'route', 'route (from – to)': 'route',
+    'total hrs': 'totalHrs', 'total': 'totalHrs', 'total time': 'totalHrs', 'duration': 'totalHrs', 'pic': 'pic', 'sic': 'sic',
+    'cross-country': 'xc', 'cross country': 'xc', 'xc': 'xc', 'night': 'night', 'night (unaided)': 'night', 'nvg': 'nvg',
+    'actual inst': 'actualInst', 'actual instrument': 'actualInst', 'sim inst': 'simInst', 'simulated instrument': 'simInst', 'mtp': 'mtp',
+    'day ldg': 'dayLdg', 'day landings': 'dayLdg', 'night ldg': 'nightLdg', 'night landings': 'nightLdg',
+    'overwater': 'overwater', 'overwater hrs': 'overwaterHrs', 'long line / vert ref': 'longLine', 'long line': 'longLine', 'long line hrs': 'longLineHrs',
+    'line length': 'lineLength', 'mountain / high-da': 'mountain', 'mountain': 'mountain', 'mountain hrs': 'mountainHrs',
+    'external load': 'externalLoad', 'external load hrs': 'externalLoadHrs', 'hoist': 'hoist', 'fire / suppression': 'fire', 'fire': 'fire',
+    'alaska': 'alaska', 'combat': 'combat', 'remarks': 'remarks', 'remarks / mission notes': 'remarks', 'synced at': 'syncedAt', 'category': 'category', 'aircraft category': 'category'
+  };
+  function csvToEntries(text) {
+    var rows = parseCsv(text);
+    if (!rows.length) return [];
+    var heads = rows[0].map(function (h) { return String(h).trim().toLowerCase(); });
+    var keys = heads.map(function (h) { return HEADER_MAP[h] || null; });
+    if (keys.indexOf('date') < 0) throw new Error('CSV needs a header row that includes "Date".');
+    return rows.slice(1).map(function (r) {
+      var o = {};
+      keys.forEach(function (k, i) { if (k) o[k] = r[i]; });
+      if (!o.id) o.id = uid();
+      o.dirty = !o.syncedAt;
+      return o;
+    }).filter(function (o) { return o.date || o.totalHrs; });
+  }
+  function mergeImported(list) {
+    var added = 0, updated = 0;
+    list.forEach(function (raw) {
+      var e = normalizeEntry(raw);
+      var idx = state.entries.findIndex(function (x) { return x.id === e.id; });
+      if (idx >= 0) { state.entries[idx] = e; updated++; } else { state.entries.push(e); added++; }
+      state.deleted = state.deleted.filter(function (id) { return id !== e.id; });
+    });
+    sortEntries(); persistEntries();
+    collectTailsFromEntries();
+    renderTailSelect(state.lastTail || undefined);
+    return { added: added, updated: updated };
+  }
+  function ioStatus(msg, cls) { var b = $('ioStatus'); b.textContent = msg; b.className = 'statusbox' + (cls ? ' ' + cls : ''); }
+  function onImportFile(ev) {
+    var file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var text = String(reader.result || '');
+        var list, deleted = [];
+        if (/\.json$/i.test(file.name) || text.trim().charAt(0) === '{' || text.trim().charAt(0) === '[') {
+          var data = JSON.parse(text);
+          list = Array.isArray(data) ? data : (data.entries || []);
+          if (!Array.isArray(data) && Array.isArray(data.customTypes)) {
+            data.customTypes.forEach(function (t) { if (state.customTypes.indexOf(t) < 0) state.customTypes.push(t); });
+            save(LS.types, state.customTypes);
+          }
+        } else list = csvToEntries(text);
+        if (!list.length) throw new Error('No entries found in file.');
+        var r = mergeImported(list);
+        renderTypeSelect(); updateSyncPill();
+        ioStatus('Imported ' + list.length + ' entries: ' + r.added + ' added, ' + r.updated + ' updated.', 'ok');
+        toast('Imported ' + r.added + ' new, ' + r.updated + ' updated');
+      } catch (err) {
+        ioStatus('Import failed: ' + err.message, 'err');
+      }
+      ev.target.value = '';
+    };
+    reader.readAsText(file);
+  }
+
+  // ---------------- Google Sheets sync ----------------
+  function syncStatus(msg, cls) { var b = $('syncStatus'); b.textContent = msg; b.className = 'statusbox' + (cls ? ' ' + cls : ''); }
+  function updateSyncPill() {
+    var pill = $('syncPill');
+    var pend = pendingEntries().length + state.deleted.length;
+    pill.className = 'syncpill';
+    if (!syncConfigured()) { pill.textContent = 'Local'; }
+    else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
+    else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
+    var n = state.entries.length;
+    $('headerSub').textContent = n + ' flight' + (n === 1 ? '' : 's') + ' · ' + fmt(computeTotals(state.entries).total) + ' hrs · ' + (navigator.onLine ? 'online' : 'offline');
+  }
+  function readSettingsForm() {
+    state.settings.sheetUrl = $('sSheetUrl').value.trim();
+    state.settings.scriptUrl = $('sScriptUrl').value.trim();
+    state.settings.token = $('sToken').value.trim();
+    state.settings.autoSync = $('sAutoSync').checked;
+  }
+  function renderBackup() {
+    $('sSheetUrl').value = state.settings.sheetUrl || '';
+    $('sScriptUrl').value = state.settings.scriptUrl || '';
+    $('sToken').value = state.settings.token || '';
+    $('sAutoSync').checked = state.settings.autoSync !== false;
+    var open = $('openSheetBtn');
+    if (/^https:\/\/docs\.google\.com\//.test(state.settings.sheetUrl || '')) { open.href = state.settings.sheetUrl; open.classList.remove('hidden'); }
+    else open.classList.add('hidden');
+    var pend = pendingEntries().length;
+    syncStatus((syncConfigured() ? 'Google Sheets sync configured.' : 'Not configured yet. Flights are saved safely on this device.') +
+      '\n' + state.entries.length + ' flights on this device · ' + pend + ' pending sync' + (state.deleted.length ? ' · ' + state.deleted.length + ' deletion(s) pending' : '') +
+      (state.settings.lastSync ? '\nLast sync: ' + state.settings.lastSync : ''));
+    var st = $('storageStatus');
+    var bytes = 0;
+    try { bytes = JSON.stringify(state.entries).length; } catch (e) {}
+    st.textContent = state.entries.length + ' flights stored in this browser (~' + Math.round(bytes / 1024) + ' KB). ' +
+      'Tip: export a JSON or CSV backup regularly, and keep Google Sheets sync on so your logbook never lives in only one place.';
+    if (navigator.storage && navigator.storage.persisted) {
+      navigator.storage.persisted().then(function (p) { st.textContent += p ? '\nPersistent storage: granted.' : '\nPersistent storage: not granted (installing to Home Screen helps protect data).'; });
+    }
+  }
+  function scriptUrlWith(params) {
+    var u = state.settings.scriptUrl;
+    var qs = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+    return u + (u.indexOf('?') >= 0 ? '&' : '?') + qs;
+  }
+  function parseJsonResponse(res) {
+    return res.text().then(function (t) {
+      try { return JSON.parse(t); }
+      catch (e) { throw new Error('Unexpected response from Google (check the Web App URL and that access is set to "Anyone").'); }
+    });
+  }
+  function testConnection() {
+    readSettingsForm(); persistSettings();
+    if (!state.settings.scriptUrl || !state.settings.token) { syncStatus('Enter the Apps Script Web App URL and passphrase first.', 'err'); return; }
+    syncStatus('Testing connection…');
+    fetch(scriptUrlWith({ action: 'ping', token: state.settings.token }), { method: 'GET', redirect: 'follow' })
+      .then(parseJsonResponse)
+      .then(function (r) {
+        if (r.ok) { syncStatus('Connected ✓ Google Sheet "Logbook" tab has ' + r.count + ' entries.', 'ok'); toast('Connection OK'); }
+        else syncStatus('Connection failed: ' + (r.error || 'unknown error'), 'err');
+        renderBackup();
+        syncStatus($('syncStatus').textContent, $('syncStatus').className.replace('statusbox', '').trim());
+      })
+      .catch(function (err) { syncStatus('Connection failed: ' + err.message, 'err'); });
+  }
+  function syncPending(silent) {
+    if (state.syncing) return Promise.resolve();
+    if (!silent) { readSettingsForm(); persistSettings(); }
+    if (!syncConfigured()) { if (!silent) syncStatus('Enter the Apps Script Web App URL and passphrase first.', 'err'); return Promise.resolve(); }
+    if (!navigator.onLine) { if (!silent) syncStatus('Offline — flights stay queued and will sync when you are back online.', 'err'); return Promise.resolve(); }
+    var pend = pendingEntries();
+    if (!pend.length && !state.deleted.length) { if (!silent) syncStatus('Everything is already synced.', 'ok'); updateSyncPill(); return Promise.resolve(); }
+    state.syncing = true;
+    if (!silent) syncStatus('Syncing ' + pend.length + ' flight(s)…');
+    var payload = {
+      token: state.settings.token,
+      action: 'upsert',
+      entries: pend.map(function (e) { var c = {}; Object.keys(e).forEach(function (k) { c[k] = e[k]; }); delete c.dirty; delete c.updatedAt; return c; }),
+      deletedIds: state.deleted.slice()
+    };
+    return fetch(state.settings.scriptUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    })
+      .then(parseJsonResponse)
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.error || 'Sync failed');
+        var ids = r.syncedIds || pend.map(function (e) { return e.id; });
+        state.entries.forEach(function (e) { if (ids.indexOf(e.id) >= 0) { e.dirty = false; e.syncedAt = r.syncedAt || nowISO(); } });
+        state.deleted = [];
+        state.settings.lastSync = new Date().toLocaleString();
+        persistEntries(); persistSettings();
+        updateSyncPill();
+        if (state.view === 'history') renderHistory();
+        if (!silent) { renderBackup(); syncStatus('Synced ✓ ' + (r.upserted || 0) + ' saved to Google Sheet' + (r.deleted ? ', ' + r.deleted + ' deleted' : '') + '.', 'ok'); }
+        else toast('Synced ' + (r.upserted || 0) + ' to Google Sheet');
+      })
+      .catch(function (err) {
+        if (!silent) syncStatus('Sync failed: ' + err.message + '\nYour flights are still saved on this device.', 'err');
+        else toast('Saved on device · sync pending');
+        var pill = $('syncPill'); pill.classList.add('err');
+      })
+      .then(function () { state.syncing = false; });
+  }
+  function pullFromSheet() {
+    readSettingsForm(); persistSettings();
+    if (!syncConfigured()) { syncStatus('Enter the Apps Script Web App URL and passphrase first.', 'err'); return; }
+    if (!confirm('Pull all flights from your Google Sheet? Entries already on this device are updated from the sheet unless they have unsynced edits.')) return;
+    syncStatus('Pulling from Google Sheet…');
+    fetch(scriptUrlWith({ action: 'pull', token: state.settings.token }), { method: 'GET', redirect: 'follow' })
+      .then(parseJsonResponse)
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.error || 'Pull failed');
+        var remote = r.entries || [];
+        var added = 0, updated = 0, kept = 0;
+        var remoteIds = {};
+        remote.forEach(function (raw) {
+          var e = normalizeEntry(raw);
+          e.dirty = false;
+          if (!e.syncedAt) e.syncedAt = r.serverTime || nowISO();
+          remoteIds[e.id] = true;
+          if (state.deleted.indexOf(e.id) >= 0) return; // deleted locally, pending removal
+          var idx = state.entries.findIndex(function (x) { return x.id === e.id; });
+          if (idx < 0) { state.entries.push(e); added++; }
+          else if (state.entries[idx].dirty) kept++;
+          else { state.entries[idx] = e; updated++; }
+        });
+        // Entries that were synced before but no longer exist in the sheet were deleted elsewhere.
+        var removed = 0;
+        state.entries = state.entries.filter(function (x) {
+          if (x.syncedAt && !x.dirty && !remoteIds[x.id]) { removed++; return false; }
+          return true;
+        });
+        sortEntries(); persistEntries(); collectTailsFromEntries(); updateSyncPill(); renderTypeSelect();
+        renderBackup();
+        syncStatus('Restored from Google Sheet ✓ ' + remote.length + ' rows: ' + added + ' added, ' + updated + ' updated, ' + removed + ' removed' + (kept ? ', ' + kept + ' kept local unsynced edits' : '') + '.', 'ok');
+      })
+      .catch(function (err) { syncStatus('Pull failed: ' + err.message, 'err'); });
+  }
+
+  // ---------------- Apps Script code (for copy button) ----------------
+  var scriptCodeCache = null;
+  function copyScript() {
+    var done = function (code) {
+      var fallback = function () {
+        var ta = document.createElement('textarea');
+        ta.value = code; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); toast('Apps Script code copied'); } catch (e) { toast('Copy failed — open google-apps-script.gs'); }
+        document.body.removeChild(ta);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { toast('Apps Script code copied'); }, fallback);
+      else fallback();
+    };
+    if (scriptCodeCache) return done(scriptCodeCache);
+    fetch('./google-apps-script.gs').then(function (r) { return r.text(); }).then(function (t) { scriptCodeCache = t; done(t); })
+      .catch(function () { toast('Could not load the script. Connect once while online.'); });
+  }
+
+  // ---------------- theme ----------------
+  function applyTheme(theme) {
+    document.body.classList.toggle('dark', theme !== 'light');
+    $('themeBtn').textContent = theme === 'light' ? '☾' : '☀';
+    var meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#1e293b' : '#0f172a');
+  }
+
+  // ---------------- init ----------------
+  function bind() {
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.addEventListener('click', function () { showView(b.dataset.view); }); });
+    $('themeBtn').addEventListener('click', function () {
+      var next = document.body.classList.contains('dark') ? 'light' : 'dark';
+      applyTheme(next); save(LS.theme, next);
+    });
+
+    $('flightForm').addEventListener('submit', onSave);
+    $('cancelEditBtn').addEventListener('click', function () { resetForm(); showView('history'); });
+    $('fType').addEventListener('change', function () {
+      $('customTypeRow').classList.toggle('hidden', this.value !== '__custom');
+      if (this.value === '__custom') $('customTypeInput').focus();
+    });
+    $('addCustomTypeBtn').addEventListener('click', function () {
+      var t = $('customTypeInput').value.trim();
+      if (!t) return;
+      if (state.customTypes.indexOf(t) < 0 && BASE_TYPES.indexOf(t) < 0) { state.customTypes.push(t); save(LS.types, state.customTypes); }
+      $('customTypeInput').value = '';
+      $('customTypeRow').classList.add('hidden');
+      renderTypeSelect(t);
+    });
+    $('fTail').addEventListener('change', function () {
+      var v = this.value;
+      $('newTailRow').classList.toggle('hidden', v !== '__new');
+      if (v === '__new') { $('newTailInput').focus(); }
+      else if (v) { state.lastTail = cleanTail(v); save(LS.lastTail, state.lastTail); }
+    });
+    $('addTailBtn').addEventListener('click', addTailFromInput);
+    $('newTailInput').addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); addTailFromInput(); }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-quick]'), function (b) {
+      b.addEventListener('click', function () {
+        var total = $('fTotal').value;
+        if (total === '') { toast('Enter total flight time first'); $('fTotal').focus(); return; }
+        var q = b.dataset.quick;
+        if (q === 'pic') { $('fPic').value = total; $('fSic').value = ''; }
+        if (q === 'sic') { $('fSic').value = total; $('fPic').value = ''; }
+        if (q === 'xc') { $('fXc').value = total; }
+      });
+    });
+    Object.keys(FLAG_FIELDS).forEach(function (flag) {
+      var f = FLAG_FIELDS[flag];
+      $(f.cb).addEventListener('change', function () {
+        if (this.checked) { if (!$(f.hrs).value) $(f.hrs).value = $('fTotal').value || ''; }
+        else { $(f.hrs).value = ''; if (flag === 'longLine') $('fLineLength').value = ''; }
+        refreshToggleUI();
+      });
+    });
+    ['fHoist', 'fFire', 'fAlaska', 'fCombat'].forEach(function (id) { $(id).addEventListener('change', refreshToggleUI); });
+    // If total time changes and a mission hours field still equals the old total, keep them matched.
+    var lastTotal = '';
+    $('fTotal').addEventListener('focus', function () { lastTotal = this.value; });
+    $('fTotal').addEventListener('input', function () {
+      var v = this.value;
+      Object.keys(FLAG_FIELDS).forEach(function (flag) {
+        var f = FLAG_FIELDS[flag];
+        if ($(f.cb).checked && ($(f.hrs).value === '' || $(f.hrs).value === lastTotal)) $(f.hrs).value = v;
+      });
+      lastTotal = v;
+    });
+
+    $('searchBox').addEventListener('input', function () { state.search = this.value; renderHistory(); });
+    $('filterPills').addEventListener('click', function (ev) {
+      var b = ev.target.closest('.pill'); if (!b) return;
+      state.filter = b.dataset.filter; renderHistory();
+    });
+    $('entryList').addEventListener('click', function (ev) {
+      var card = ev.target.closest('.entry'); if (card) openModal(card.dataset.id);
+    });
+    $('closeModalBtn').addEventListener('click', closeModal);
+    $('entryModal').addEventListener('click', function (ev) { if (ev.target === this) closeModal(); });
+    $('editEntryBtn').addEventListener('click', function () {
+      var e = state.entries.find(function (x) { return x.id === state.modalId; });
+      closeModal(); if (e) loadEntryIntoForm(e);
+    });
+    $('deleteEntryBtn').addEventListener('click', function () { if (state.modalId) deleteEntry(state.modalId); });
+
+    $('printBtn').addEventListener('click', function () { buildPrint(); window.print(); });
+
+    $('saveSettingsBtn').addEventListener('click', function () { readSettingsForm(); persistSettings(); renderBackup(); toast('Settings saved on this device'); });
+    $('showTokenBtn').addEventListener('click', function () {
+      var i = $('sToken'); var show = i.type === 'password'; i.type = show ? 'text' : 'password'; this.textContent = show ? 'Hide' : 'Show';
+    });
+    $('genTokenBtn').addEventListener('click', function () {
+      var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      var a = new Uint8Array(20); crypto.getRandomValues(a);
+      var s = ''; for (var i = 0; i < a.length; i++) s += chars[a[i] % chars.length];
+      $('sToken').value = s; $('sToken').type = 'text'; $('showTokenBtn').textContent = 'Hide';
+      toast('Passphrase generated — use the same one in the Apps Script');
+    });
+    $('sAutoSync').addEventListener('change', function () { readSettingsForm(); persistSettings(); });
+    $('testConnBtn').addEventListener('click', testConnection);
+    $('syncNowBtn').addEventListener('click', function () { syncPending(false); });
+    $('pullBtn').addEventListener('click', pullFromSheet);
+    $('copyScriptBtn').addEventListener('click', copyScript);
+    $('exportCsvBtn').addEventListener('click', exportCsv);
+    $('exportJsonBtn').addEventListener('click', exportJson);
+    $('importFile').addEventListener('change', onImportFile);
+    $('wipeBtn').addEventListener('click', function () {
+      if (!state.entries.length) { toast('No local flights to erase'); return; }
+      if (!confirm('Erase ALL ' + state.entries.length + ' flights stored on this device? Export a backup first. Your Google Sheet is not changed.')) return;
+      if (!confirm('Are you sure? This cannot be undone on this device.')) return;
+      state.entries = []; state.deleted = []; persistEntries(); updateSyncPill(); renderBackup(); toast('Local flights erased');
+    });
+
+    window.addEventListener('online', function () { updateSyncPill(); if (syncConfigured() && state.settings.autoSync) syncPending(true); });
+    window.addEventListener('offline', updateSyncPill);
+    window.addEventListener('beforeprint', function () { if (state.view !== 'totals') showView('totals'); buildPrint(); });
+  }
+
+  function init() {
+    state.entries = (load(LS.entries, []) || []).map(normalizeEntry);
+    state.deleted = load(LS.deleted, []) || [];
+    var s = load(LS.settings, null);
+    if (s) Object.keys(s).forEach(function (k) { state.settings[k] = s[k]; });
+    state.customTypes = load(LS.types, []) || [];
+    state.tails = (load(LS.tails, []) || []).map(cleanTail).filter(Boolean);
+    state.lastTail = cleanTail(load(LS.lastTail, '') || '');
+    collectTailsFromEntries();
+    if (!state.lastTail && state.entries.length) state.lastTail = cleanTail(state.entries[state.entries.length - 1].tail);
+    applyTheme(load(LS.theme, 'dark'));
+    sortEntries();
+    bind();
+    resetForm();
+    updateSyncPill();
+    if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(function () {}); }
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+      window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); });
+    }
+    if (syncConfigured() && state.settings.autoSync && navigator.onLine && (pendingEntries().length || state.deleted.length)) syncPending(true);
+  }
+
+  // Exposed for testing only.
+  window.HLog = { state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

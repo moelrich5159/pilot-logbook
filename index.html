@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Helicopter Digital Logbook</title>
+<meta name="description" content="Offline-capable helicopter pilot logbook with Google Sheets backup, CSV/JSON export and printable FAA-style logbook pages.">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Logbook">
+<meta name="theme-color" content="#07111E">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body class="dark">
+<header class="top">
+  <div class="toprow">
+    <img src="./icon-192.png" alt="" class="logo" width="40" height="40">
+    <div class="brand">
+      <h1>Helicopter Digital Logbook</h1>
+      <div class="sub" id="headerSub">Offline-ready · backed up to Google Sheets</div>
+    </div>
+    <span class="syncpill" id="syncPill" title="Sync status">Local</span>
+    <button class="iconbtn" id="themeBtn" type="button" aria-label="Toggle light or dark mode">☀</button>
+  </div>
+</header>
+
+<main>
+  <!-- ======================= TAB 1: LOG FLIGHT ======================= -->
+  <section class="view active" id="view-log" aria-labelledby="logTitle">
+    <div class="viewhead">
+      <h2 id="logTitle">Log Flight</h2>
+      <button class="linkbtn hidden" id="cancelEditBtn" type="button">Cancel edit</button>
+    </div>
+    <form id="flightForm" autocomplete="off" novalidate>
+      <input type="hidden" id="entryId">
+      <div class="card">
+        <div class="grid2">
+          <label class="field"><span>Date</span><input type="date" id="fDate" required></label>
+          <label class="field"><span>Aircraft Type</span>
+            <select id="fType"></select>
+          </label>
+        </div>
+        <div class="grid2">
+          <label class="field"><span>Tail / Reg</span><select id="fTail"></select></label>
+          <label class="field"><span>Route (From – To)</span><input type="text" id="fRoute" placeholder="e.g. KBJC – Local"></label>
+        </div>
+        <div class="hidden" id="newTailRow">
+          <div class="inline">
+            <input type="text" id="newTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
+            <button type="button" class="btn small" id="addTailBtn">Add</button>
+          </div>
+        </div>
+        <label class="catline" title="Leave unchecked for helicopters"><input type="checkbox" id="fFixedWing"><span>Fixed Wing <small>(ASEL / airplane) — unchecked = Rotorcraft</small></span></label>
+        <div class="hidden" id="customTypeRow">
+          <div class="inline">
+            <input type="text" id="customTypeInput" placeholder="New aircraft type">
+            <button type="button" class="btn small" id="addCustomTypeBtn">Add</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="field big"><span>Total Flight Time (hrs)</span>
+          <input type="number" id="fTotal" inputmode="decimal" step="0.1" min="0" placeholder="0.0">
+        </label>
+        <div class="quickbtns">
+          <button type="button" class="btn chipbtn" data-quick="pic">All PIC</button>
+          <button type="button" class="btn chipbtn" data-quick="sic">All SIC</button>
+          <button type="button" class="btn chipbtn" data-quick="xc">All XC</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="cardtitle">Mission / Utility</h3>
+        <div class="toggles" id="missionToggles">
+          <div class="toggle" data-flag="overwater">
+            <label class="togglehead"><input type="checkbox" id="fOverwater"><span class="tname">Overwater</span></label>
+            <div class="subhrs hidden" data-sub="overwater"><label><span>Overwater Hrs</span><input type="number" id="fOverwaterHrs" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label></div>
+          </div>
+          <div class="toggle" data-flag="longLine">
+            <label class="togglehead"><input type="checkbox" id="fLongLine"><span class="tname">Long Line / Vert Ref</span></label>
+            <div class="subhrs hidden" data-sub="longLine">
+              <label><span>Long Line Hrs</span><input type="number" id="fLongLineHrs" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+              <label><span>Line Length</span>
+                <select id="fLineLength"><option value="">—</option><option>50'</option><option>100'</option><option>150'</option><option>200'</option><option>Other</option></select>
+              </label>
+            </div>
+          </div>
+          <div class="toggle" data-flag="mountain">
+            <label class="togglehead"><input type="checkbox" id="fMountain"><span class="tname">Mountain / High-DA</span></label>
+            <div class="subhrs hidden" data-sub="mountain"><label><span>Mountain Hrs</span><input type="number" id="fMountainHrs" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label></div>
+          </div>
+          <div class="toggle" data-flag="externalLoad">
+            <label class="togglehead"><input type="checkbox" id="fExternalLoad"><span class="tname">External Load</span></label>
+            <div class="subhrs hidden" data-sub="externalLoad"><label><span>External Load Hrs</span><input type="number" id="fExternalLoadHrs" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label></div>
+          </div>
+          <div class="toggle" data-flag="hoist"><label class="togglehead"><input type="checkbox" id="fHoist"><span class="tname">Hoist</span></label></div>
+          <div class="toggle" data-flag="fire"><label class="togglehead"><input type="checkbox" id="fFire"><span class="tname">Fire / Suppression</span></label></div>
+          <div class="toggle" data-flag="alaska"><label class="togglehead"><input type="checkbox" id="fAlaska"><span class="tname">Alaska</span></label></div>
+          <div class="toggle" data-flag="combat"><label class="togglehead"><input type="checkbox" id="fCombat"><span class="tname">Combat</span></label></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="cardtitle">Time &amp; Landings</h3>
+        <div class="grid3">
+          <label class="field"><span>PIC</span><input type="number" id="fPic" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>SIC</span><input type="number" id="fSic" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>Cross-Country (XC)</span><input type="number" id="fXc" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>Night (Unaided)</span><input type="number" id="fNight" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>NVG</span><input type="number" id="fNvg" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>Actual Inst</span><input type="number" id="fActualInst" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>Sim Inst</span><input type="number" id="fSimInst" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>MTP</span><input type="number" id="fMtp" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>Day Landings</span><input type="number" id="fDayLdg" inputmode="numeric" step="1" min="0" placeholder="0"></label>
+          <label class="field"><span>Night Landings</span><input type="number" id="fNightLdg" inputmode="numeric" step="1" min="0" placeholder="0"></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="field"><span>Remarks &amp; Endorsements</span><textarea id="fRemarks" rows="3" placeholder="e.g. Which fire, ferry flight, bucket work, endorsements…"></textarea></label>
+      </div>
+
+      <div class="formwarn hidden" id="formWarn"></div>
+      <button type="submit" class="btn primary bigbtn" id="saveBtn">Save Flight</button>
+    </form>
+  </section>
+
+  <!-- ======================= TAB 2: LOGBOOK ======================= -->
+  <section class="view" id="view-history" aria-labelledby="histTitle">
+    <div class="viewhead"><h2 id="histTitle">Logbook</h2><span class="muted" id="histCount"></span></div>
+    <input type="search" id="searchBox" class="search" placeholder="Search date, tail, route, remarks…">
+    <div class="pills" id="filterPills"></div>
+    <div id="entryList" class="entrylist"></div>
+  </section>
+
+  <!-- ======================= TAB 3: TOTALS & PRINT ======================= -->
+  <section class="view" id="view-totals" aria-labelledby="totTitle">
+    <div class="viewhead">
+      <h2 id="totTitle">Totals &amp; Print</h2>
+      <button class="btn small" id="printBtn" type="button">Print Jeppesen Logbook</button>
+    </div>
+    <div class="kpis" id="kpiGrid"></div>
+    <div class="card">
+      <h3 class="cardtitle">Breakdown by Aircraft Type</h3>
+      <div class="tablewrap"><table class="data" id="typeTable"></table></div>
+    </div>
+    <div class="card">
+      <h3 class="cardtitle">Mission Counts</h3>
+      <div class="kpis small" id="countGrid"></div>
+    </div>
+
+    <!-- Print-only Jeppesen-style pages -->
+    <div id="printArea" class="printarea">
+      <div class="printhead">
+        <h1>PILOT LOGBOOK</h1>
+        <div id="printMeta"></div>
+      </div>
+      <div id="printTables"></div>
+      <div id="printSummary"></div>
+    </div>
+  </section>
+
+  <!-- ======================= TAB 4: BACKUP & SYNC ======================= -->
+  <section class="view" id="view-backup" aria-labelledby="bkTitle">
+    <div class="viewhead"><h2 id="bkTitle">Backup &amp; Google Sync</h2></div>
+
+    <div class="card">
+      <h3 class="cardtitle">Google Sheets Backup</h3>
+      <p class="muted small">These settings stay only on this device. Nothing here is stored in the public app code.</p>
+      <label class="field"><span>Google Sheet URL</span><input type="url" id="sSheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url"></label>
+      <a class="btn block hidden" id="openSheetBtn" target="_blank" rel="noopener">Open My Google Sheet</a>
+      <label class="field"><span>Apps Script Web App URL</span><input type="url" id="sScriptUrl" placeholder="https://script.google.com/macros/s/…/exec" inputmode="url"></label>
+      <label class="field"><span>Sync Passphrase / Token</span>
+        <div class="inline">
+          <input type="password" id="sToken" placeholder="Your private sync passphrase" autocomplete="new-password">
+          <button type="button" class="btn small" id="showTokenBtn">Show</button>
+        </div>
+      </label>
+      <div class="inline wrap">
+        <button type="button" class="btn small" id="genTokenBtn">Generate Strong Passphrase</button>
+        <button type="button" class="btn small" id="saveSettingsBtn">Save Settings</button>
+      </div>
+      <label class="checkline"><input type="checkbox" id="sAutoSync"> <span>Auto-sync new or edited flights when online</span></label>
+      <div class="btnrow">
+        <button type="button" class="btn" id="testConnBtn">Test Connection</button>
+        <button type="button" class="btn primary" id="syncNowBtn">Sync Pending to Google Sheet</button>
+        <button type="button" class="btn" id="pullBtn">Pull / Restore from Google Sheet</button>
+      </div>
+      <div class="statusbox" id="syncStatus">Not configured yet. Flights are saved safely on this device.</div>
+    </div>
+
+    <details class="card guide">
+      <summary><strong>60-Second Google Sheets Sync Setup</strong></summary>
+      <ol>
+        <li>Open your master logbook Google Sheet on a computer.</li>
+        <li>Click <b>Extensions → Apps Script</b>.</li>
+        <li>Delete any starter code, then tap <b>Copy Apps Script Code</b> below and paste it in. Click <b>Save</b> (disk icon).</li>
+        <li>In the pasted code, change <code>const SYNC_TOKEN = 'CHANGE_ME';</code> to your own passphrase (or the one generated above). Keep it private.</li>
+        <li>Click <b>Deploy → New deployment</b>. Click the gear next to “Select type” and choose <b>Web app</b>.</li>
+        <li>Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>. Click <b>Deploy</b> and approve the permissions (your own script).</li>
+        <li>Copy the <b>Web app URL</b> (ends in <code>/exec</code>) and paste it into “Apps Script Web App URL” above, along with the same passphrase. Tap <b>Save Settings</b>, then <b>Test Connection</b>.</li>
+        <li>Paste your Google Sheet’s address into “Google Sheet URL” for the one-tap <b>Open My Google Sheet</b> button.</li>
+      </ol>
+      <p class="muted small">Each flight is matched by its Entry ID, so syncing again updates the same row and never creates duplicates. If you edit the script later, use Deploy → Manage deployments → pencil → Version: New version so the URL stays the same.</p>
+      <button type="button" class="btn primary" id="copyScriptBtn">Copy Apps Script Code</button>
+    </details>
+
+    <div class="card">
+      <h3 class="cardtitle">Export / Import</h3>
+      <div class="btnrow">
+        <button type="button" class="btn" id="exportCsvBtn">Export CSV</button>
+        <button type="button" class="btn" id="exportJsonBtn">Export JSON Backup</button>
+        <label class="btn filebtn">Import JSON / CSV<input type="file" id="importFile" accept=".json,.csv,application/json,text/csv" hidden></label>
+      </div>
+      <p class="muted small">CSV uses the same 32 columns of the Google Sheet “Logbook” tab. Import merges by Entry ID (existing entries are updated, new ones added).</p>
+      <div class="statusbox" id="ioStatus"></div>
+    </div>
+
+    <div class="card">
+      <h3 class="cardtitle">Storage on This Device</h3>
+      <div class="statusbox" id="storageStatus"></div>
+      <button type="button" class="btn danger" id="wipeBtn">Erase All Local Flights…</button>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Main">
+  <button type="button" class="tab active" data-view="log"><span class="ticon">＋</span><span>Log Flight</span></button>
+  <button type="button" class="tab" data-view="history"><span class="ticon">☰</span><span>Logbook</span></button>
+  <button type="button" class="tab" data-view="totals"><span class="ticon">Σ</span><span>Totals</span></button>
+  <button type="button" class="tab" data-view="backup"><span class="ticon">☁</span><span>Backup</span></button>
+</nav>
+
+<div class="modal hidden" id="entryModal" role="dialog" aria-modal="true">
+  <div class="modalcard">
+    <div id="entryDetail"></div>
+    <div class="btnrow">
+      <button type="button" class="btn primary" id="editEntryBtn">Edit</button>
+      <button type="button" class="btn danger" id="deleteEntryBtn">Delete</button>
+      <button type="button" class="btn" id="closeModalBtn">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "name": "Helicopter Digital Logbook",
+  "short_name": "Logbook",
+  "description": "Offline-capable helicopter pilot logbook with Google Sheets backup, CSV/JSON export and printable FAA-style pages.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07111E",
+  "theme_color": "#07111E",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
