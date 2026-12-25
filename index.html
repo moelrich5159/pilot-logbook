@@ -310,7 +310,8 @@
       </div>
       <input type="hidden" id="fbStart">
       <input type="hidden" id="fbEnd">
-      <input type="hidden" id="fbReserveLbs" value="400">
+      <input type="hidden" id="fbReserveLbs" value="0">
+      <input type="hidden" id="fbRtbMin" value="">
 
       <div class="fuelhero" id="fbOut">
         <div class="l">Burn Rate</div>
@@ -333,7 +334,36 @@
       <p class="fuelmsg" id="fbMsg">Tap START FUEL to begin.</p>
       <div class="fuelactions">
         <button type="button" class="btn refuelbtn" id="fbRefuelBtn">Refuel / Reset</button>
-        <button type="button" class="reservepill" id="fbReservePill" data-kp="reserve" aria-label="Reserve (lbs)">Reserve <strong id="fbReserveDisp">400</strong> lbs</button>
+        <button type="button" class="reservepill" id="fbReservePill" data-kp="reserve" aria-label="Company Min Floor (lbs), 0 = off">Co. Min Floor <strong id="fbReserveDisp">OFF</strong></button>
+      </div>
+      <!-- Air Attack / RTB: Bingo Fuel, Time On Station, Bug-Out -->
+      <div class="rtbstrip" id="rtbStrip">
+        <div class="rtbhead"><span class="rtbtitle">Air Attack / RTB</span><span class="rtbtag" id="fbReserveTag">USFS 20m reserve</span></div>
+        <div class="rtbinrow">
+          <button type="button" class="fueltile rtbtile" id="fbRtbTile" data-kp="rtb" aria-label="RTB / Time to Fire (min)">
+            <span class="tl">RTB / Time to Fire</span>
+            <span class="tv" id="fbRtbDisp">&mdash;</span>
+            <span class="tu">min &middot; tap to set</span>
+          </button>
+          <button type="button" class="btn rtbelapsed" id="fbRtbElapsedBtn" aria-label="Use elapsed time since Start Fuel as RTB time">= Elapsed</button>
+        </div>
+        <div class="rtbgrid">
+          <div class="rtbout bingo" id="fbBingoBox">
+            <div class="l">Bingo Fuel</div>
+            <div class="v" id="fbBingo">&mdash;</div>
+            <div class="u" id="fbBingoNote">lbs</div>
+          </div>
+          <div class="rtbout station" id="fbStationBox">
+            <div class="l">On Station</div>
+            <div class="v" id="fbStation">&mdash;</div>
+            <div class="u" id="fbStationNote">time left</div>
+          </div>
+          <div class="rtbout bugout" id="fbBugOutBox">
+            <div class="l">Bug-Out</div>
+            <div class="v" id="fbBugOut">&mdash;</div>
+            <div class="u" id="fbBugOutNote">LCL</div>
+          </div>
+        </div>
       </div>
       <button type="button" class="fueltile alttile opsalttile" id="fbAltTile" data-kp="alt" aria-label="Altitude (ft)">
         <span class="tl">Altitude</span>
@@ -510,6 +540,7 @@
   <div class="kpsheet">
     <div class="kplabel" id="kpLabel">CURRENT FUEL (LBS)</div>
     <div class="kpvalue" id="kpValue">&nbsp;</div>
+    <button type="button" class="kpelapsed hidden" id="kpElapsedBtn">= ELAPSED <span id="kpElapsedVal"></span></button>
     <div class="kpgrid">
       <button type="button" class="kpkey" data-k="1">1</button>
       <button type="button" class="kpkey" data-k="2">2</button>

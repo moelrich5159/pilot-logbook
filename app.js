@@ -1497,7 +1497,9 @@
       startTime: +f.startTime || 0,
       current: f.current === undefined || f.current === null ? '' : String(f.current),
       checkTime: +f.checkTime || 0,
-      reserve: f.reserve === undefined || f.reserve === null || f.reserve === '' ? '400' : String(f.reserve)
+      // v16: the lbs reserve is now an OPTIONAL company floor, OFF (0) by default. The old 400 lb default is not carried over.
+      companyFloor: f.companyFloor === undefined || f.companyFloor === null || f.companyFloor === '' ? '0' : String(f.companyFloor),
+      rtbMin: f.rtbMin === undefined || f.rtbMin === null ? '' : String(f.rtbMin)
     };
   }
   function saveFuel(f) { save(FUEL_LS.check, f); }
@@ -1529,7 +1531,10 @@
     if (out.burned === 0) { out.msg = 'No fuel burned yet between Start Fuel and Current Fuel.'; return out; }
     if (mins < 1) { out.msg = 'Less than 1 minute since Start Fuel \u2014 check again shortly.'; return out; }
     out.rate = out.burned / (mins / 60);
-    out.reserve = numOrNaN(f.reserve) || 0;
+    out.companyFloor = Math.max(0, numOrNaN(f.companyFloor) || 0);
+    out.timeReserveLbs = Math.ceil((USFS_RESERVE_MIN / 60) * out.rate - 1e-9);
+    out.reserve = Math.max(out.companyFloor, out.timeReserveLbs);
+    out.floorGoverns = out.companyFloor > out.timeReserveLbs;
     // Live countdown: subtract time passed since the last check.
     var sinceCheckHrs = Math.max(0, Date.now() - f.checkTime) / 3600000;
     out.endure = cur / out.rate - sinceCheckHrs;
@@ -1542,14 +1547,21 @@
     fuelTick = setInterval(function () {
       if (state.view !== 'fuel') return;
       renderFuel();
-    }, 15000);
+    }, 1000);
   }
   function renderFuelTiles() {
     var f = fuelState();
-    $('fbStart').value = f.start; $('fbEnd').value = f.current; $('fbReserveLbs').value = f.reserve;
+    $('fbStart').value = f.start; $('fbEnd').value = f.current; $('fbReserveLbs').value = f.companyFloor;
+    if ($('fbRtbMin')) $('fbRtbMin').value = f.rtbMin;
+
     $('fbStartDisp').textContent = f.start === '' ? '\u2014' : Math.round(+f.start).toLocaleString();
     $('fbEndDisp').textContent = f.current === '' ? '\u2014' : Math.round(+f.current).toLocaleString();
-    $('fbReserveDisp').textContent = Math.round(+f.reserve || 0).toLocaleString();
+    var cf = Math.round(+f.companyFloor || 0);
+    $('fbReserveDisp').textContent = cf > 0 ? cf.toLocaleString() + ' lbs' : 'OFF';
+    if ($('fbRtbDisp')) {
+      $('fbRtbDisp').textContent = f.rtbMin === '' ? '\u2014' : String(Math.round(+f.rtbMin));
+      $('fbRtbTile').classList.toggle('set', f.rtbMin !== '');
+    }
     $('fbStartTile').classList.toggle('set', f.start !== '');
     $('fbEndTile').classList.toggle('set', f.current !== '');
   }
@@ -1569,7 +1581,8 @@
     box.classList.remove('st-green', 'st-amber', 'st-red');
     if (!c.ok) {
       set('fbRate', '\u2014'); set('fbRateMin', 'lbs/hr'); set('fbEndure', '\u2014'); set('fbToReserve', '\u2014');
-      set('fbReserveNote', 'reserve ' + Math.round(+f.reserve || 0).toLocaleString() + ' lbs');
+      set('fbReserveNote', (+f.companyFloor > 0) ? 'USFS 20m reserve \u00b7 floor ' + Math.round(+f.companyFloor).toLocaleString() + ' lbs' : 'USFS 20m reserve');
+      renderRtb(c);
       $('fbBurned').textContent = (!isNaN(c.burned) && f.checkTime) ? Math.round(c.burned).toLocaleString() + ' lbs' : '\u2014';
       $('fbCheckStamp').textContent = f.checkTime ? 'Checked ' + clockHM(f.checkTime) : '';
       $('fbMsg').textContent = c.msg;
@@ -1580,7 +1593,8 @@
     set('fbRateMin', 'lbs/hr \u00b7 ' + (Math.round(c.rate / 60 * 10) / 10).toFixed(1) + ' lbs/min');
     set('fbEndure', c.endure <= 0 ? '0h 00m' : hm(c.endure));
     set('fbToReserve', c.toRes <= 0 ? '0h 00m' : hm(c.toRes));
-    set('fbReserveNote', 'reserve ' + Math.round(c.reserve).toLocaleString() + ' lbs');
+    set('fbReserveNote', (c.floorGoverns ? 'floor ' : 'USFS 20m = ') + Math.round(c.reserve).toLocaleString() + ' lbs');
+    renderRtb(c);
     if (c.toRes <= 0 || c.toRes < 10 / 60) box.classList.add('st-red');
     else if (c.toRes < 0.5) box.classList.add('st-amber');
     else box.classList.add('st-green');
@@ -1606,13 +1620,100 @@
   }
   function setReserve(v) {
     var f = fuelState();
-    f.reserve = v === '' ? '400' : v;
+    f.companyFloor = v === '' ? '0' : String(Math.max(0, Math.round(parseFloat(v)) || 0));
     saveFuel(f); renderFuel();
+  }
+  function setRtbMin(v) {
+    var f = fuelState();
+    f.rtbMin = v === '' ? '' : String(Math.max(0, Math.round(parseFloat(v)) || 0));
+    saveFuel(f); renderFuel();
+  }
+  function useElapsedForRtb() {
+    var f = fuelState();
+    if (!f.startTime) { toast('Set START FUEL first'); return false; }
+    var m = Math.max(1, Math.round(elapsedMs(f) / 60000));
+    setRtbMin(String(m));
+    toast('RTB time = elapsed ' + m + ' min');
+    return true;
+  }
+
+  // ======================= Air Attack / RTB: Bingo Fuel, On Station, Bug-Out (v16) =======================
+  // USFS MATOC B.15(b)(14), p. 61: "Fuel Reserve - To provide adequate fuel reserve all operations shall comply
+  // with 14 CFR 91 for VFR (20-minutes reserve)."
+  var USFS_RESERVE_MIN = 20;
+  function stationFmt(mins) {
+    var m = Math.round(mins);
+    if (m < 60) return m + 'm';
+    return Math.floor(m / 60) + 'h ' + pad(m % 60) + 'm';
+  }
+  function local12(d) {
+    var h = d.getHours(), ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12; if (h === 0) h = 12;
+    return h + ':' + pad(d.getMinutes()) + ' ' + ap;
+  }
+  // Pure RTB math from a fuelCalc() result (exposed on window.HLog for checks).
+  function rtbCalc(c, now) {
+    now = now || Date.now();
+    var f = c.f;
+    var out = { ready: false, rtbSet: f.rtbMin !== '' };
+    if (!c.ok) return out;
+    var rate = c.rate;
+    out.rate = rate;
+    out.companyFloor = c.companyFloor;
+    out.timeReserveLbs = c.timeReserveLbs;
+    out.effectiveReserveLbs = c.reserve;
+    out.floorGoverns = c.floorGoverns;
+    out.liveCurrentLbs = Math.max(0, c.cur - (Math.max(0, now - f.checkTime) / 3600000) * rate);
+    if (!out.rtbSet) return out;
+    out.rtbMin = Math.max(0, numOrNaN(f.rtbMin) || 0);
+    out.rtbFuelLbs = Math.ceil((out.rtbMin / 60) * rate - 1e-9);
+    out.bingoFuelLbs = out.effectiveReserveLbs + out.rtbFuelLbs;
+    out.timeOnStationMin = Math.max(0, ((out.liveCurrentLbs - out.bingoFuelLbs) / rate) * 60);
+    out.bugOutTs = now + out.timeOnStationMin * 60000;
+    out.ready = true;
+    return out;
+  }
+  function renderRtb(c) {
+    if (!$('rtbStrip')) return;
+    var r = rtbCalc(c);
+    var tag = $('fbReserveTag');
+    var box = $('fbStationBox');
+    box.classList.remove('st-green', 'st-amber', 'st-red');
+    $('fbBingoBox').classList.remove('bingo-now');
+    if (c.ok) tag.textContent = r.floorGoverns ? ('Floor ' + r.companyFloor.toLocaleString() + ' lbs') : ('USFS 20m = ' + r.timeReserveLbs.toLocaleString() + ' lbs');
+    else tag.textContent = (+c.f.companyFloor > 0) ? ('USFS 20m \u00b7 floor ' + Math.round(+c.f.companyFloor).toLocaleString() + ' lbs') : 'USFS 20m reserve';
+    if (!r.ready) {
+      $('fbBingo').textContent = '\u2014';
+      $('fbBingoNote').textContent = c.ok && !r.rtbSet ? 'set RTB time' : 'lbs';
+      $('fbStation').textContent = '\u2014';
+      $('fbStationNote').textContent = 'time left';
+      $('fbBugOut').textContent = '\u2014';
+      $('fbBugOutNote').textContent = 'LCL';
+      return;
+    }
+    $('fbBingo').textContent = r.bingoFuelLbs.toLocaleString();
+    $('fbBingoNote').textContent = 'lbs \u00b7 RTB ' + r.rtbFuelLbs.toLocaleString() + ' + rsv ' + r.effectiveReserveLbs.toLocaleString();
+    var bingo = r.timeOnStationMin <= 0;
+    if (bingo) {
+      $('fbStation').innerHTML = 'BINGO<br>NOW';
+      box.classList.add('st-red');
+      $('fbBingoBox').classList.add('bingo-now');
+      $('fbStationNote').textContent = 'turn for base';
+    } else {
+      $('fbStation').textContent = stationFmt(r.timeOnStationMin);
+      if (r.timeOnStationMin <= 5) box.classList.add('st-red');
+      else if (r.timeOnStationMin <= 20) box.classList.add('st-amber');
+      else box.classList.add('st-green');
+      $('fbStationNote').textContent = 'time left';
+    }
+    var d = new Date(r.bugOutTs);
+    $('fbBugOut').textContent = clockHM(r.bugOutTs);
+    $('fbBugOutNote').textContent = 'LCL \u00b7 ' + local12(d);
   }
   function refuelReset() {
     var f = fuelState();
     if ((f.start !== '' || f.startTime) && !confirm('Refuel / Reset: clear Start Fuel, Current Fuel and the clock for the next fuel cycle?')) return;
-    saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, reserve: f.reserve });
+    saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, companyFloor: f.companyFloor, rtbMin: f.rtbMin });
     $('fbMsg').classList.remove('warn');
     renderFuel();
     toast('Fuel check reset \u00b7 tap START FUEL');
@@ -1622,9 +1723,11 @@
     // Carry over any values saved by the old timer/wheel calculator.
     if (!load(FUEL_LS.check, null)) {
       var p = load(FUEL_LS.prefs, null);
-      if (p) saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, reserve: p.resLbs || '400' });
+      if (p) saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, companyFloor: '0', rtbMin: '' });
     }
     $('fbRefuelBtn').addEventListener('click', refuelReset);
+    if ($('fbRtbElapsedBtn')) $('fbRtbElapsedBtn').addEventListener('click', useElapsedForRtb);
+    if ($('kpElapsedBtn')) $('kpElapsedBtn').addEventListener('click', function () { if (useElapsedForRtb()) closeKeypad(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) renderFuel(); });
     renderFuel();
   }
@@ -1633,7 +1736,8 @@
   var KP_FIELDS = {
     start: { label: 'START FUEL (LBS)', input: 'fbStart', decimal: false },
     current: { label: 'CURRENT FUEL (LBS)', input: 'fbEnd', decimal: false },
-    reserve: { label: 'RESERVE (LBS)', input: 'fbReserveLbs', decimal: false },
+    reserve: { label: 'COMPANY MIN FLOOR (LBS) \u00b7 0 = OFF', input: 'fbReserveLbs', decimal: false },
+    rtb: { label: 'RTB / TIME TO FIRE (MIN)', input: 'fbRtbMin', decimal: false },
     hobbsStart: { label: 'START HOBBS', input: 'opsHobbsStart', decimal: true },
     hobbsEnd: { label: 'END HOBBS', input: 'opsHobbsEnd', decimal: true },
     alt: { label: 'ALTITUDE (FT)', input: 'fbAlt', decimal: false }
@@ -1647,7 +1751,16 @@
     if (!def || !$('cockpitPad')) return;
     kp.field = field; kp.fresh = true;
     var v = $(def.input).value;
-    if (field === 'start' || field === 'current' || field === 'reserve') v = fuelState()[field === 'start' ? 'start' : field === 'current' ? 'current' : 'reserve'];
+    if (field === 'start' || field === 'current' || field === 'reserve' || field === 'rtb') {
+      var fs = fuelState();
+      v = field === 'start' ? fs.start : field === 'current' ? fs.current : field === 'reserve' ? fs.companyFloor : fs.rtbMin;
+    }
+    var eb = $('kpElapsedBtn');
+    if (eb) {
+      eb.classList.toggle('hidden', field !== 'rtb');
+      var fst = fuelState();
+      $('kpElapsedVal').textContent = fst.startTime ? '(' + Math.max(1, Math.round(elapsedMs(fst) / 60000)) + ' MIN)' : '';
+    }
     kp.buf = v === '' || v === undefined ? '' : String(v);
     $('kpLabel').textContent = def.label;
     $('kpSet').textContent = field === 'current' ? 'CHECK' : 'SET';
@@ -1689,7 +1802,9 @@
       if (v === '') { toast('Enter Current Fuel'); return; }
       setCurrentFuel(String(Math.round(parseFloat(v))));
     } else if (field === 'reserve') {
-      setReserve(v === '' ? '400' : String(Math.round(parseFloat(v))));
+      setReserve(v === '' ? '0' : String(Math.round(parseFloat(v))));
+    } else if (field === 'rtb') {
+      setRtbMin(v === '' ? '' : String(Math.round(parseFloat(v))));
     } else if (field === 'hobbsStart') {
       var hs = $('opsHobbsStart');
       hs.value = v === '' ? '' : hobbsStr(hobbsVal(v));
@@ -2548,7 +2663,7 @@
   }
 
   // Exposed for testing only.
-  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
+  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

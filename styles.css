@@ -480,3 +480,40 @@ body:not(.dark) .ckrow{background:#0b162a;color:#ffffff;border-color:#000}
 .cktime{font-weight:800;color:#ffffff;font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .ckedit{min-height:42px;padding:4px 12px;font-size:.9rem}
 .ckreset{display:block;margin-top:12px;min-height:48px;width:calc(100% - 28px)}
+
+/* ---- v16: Air Attack / RTB strip (Bingo Fuel, On Station, Bug-Out) ---- */
+.rtbstrip{margin:12px 0 10px;padding:10px;border-radius:16px;border:3px solid #ff5a1f;background:#060c18}
+.rtbhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.rtbtitle{font-size:.95rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#ffffff}
+.rtbtag{font-size:.8rem;font-weight:800;padding:4px 9px;border-radius:999px;border:2px solid #facc15;color:#facc15;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rtbinrow{display:grid;grid-template-columns:1.6fr 1fr;gap:10px;margin-bottom:10px}
+.rtbtile{min-height:92px}
+.rtbtile .tv{font-size:2.6rem}
+.rtbelapsed{min-height:92px;border-radius:16px;border:2px solid #ffffff;background:#0b162a;color:#ffffff;font-size:1.25rem;font-weight:800;touch-action:manipulation}
+.rtbelapsed:active{background:#ff5a1f}
+.rtbgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.rtbout{background:#000000;border:2px solid #cbd5e1;border-radius:14px;padding:8px 3px;text-align:center;min-width:0}
+.rtbout .l{font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#ffffff}
+.rtbout .v{font-size:1.9rem;font-weight:800;line-height:1.1;color:#ffffff;font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}
+.rtbout .u{font-size:.68rem;font-weight:700;color:#e2e8f0;font-variant-numeric:tabular-nums}
+.rtbout.bingo{border-color:#ff5a1f;border-width:3px}
+.rtbout.bingo .v{color:#ff8a3d}
+.rtbout.bingo.bingo-now{border-color:#ff4d4f;background:#3b0a0a}
+.rtbout.bingo.bingo-now .v{color:#ff4d4f}
+.rtbout.station{border-width:3px}
+.rtbout.station .v{font-size:1.7rem}
+.rtbout.station.st-green{border-color:#22c55e}
+.rtbout.station.st-green .v{color:#22c55e}
+.rtbout.station.st-amber{border-color:#facc15}
+.rtbout.station.st-amber .v{color:#facc15}
+.rtbout.station.st-red{border-color:#ff4d4f;background:#3b0a0a}
+.rtbout.station.st-red .v{color:#ff4d4f}
+.rtbout.station.st-red .v{font-size:1.25rem;line-height:1.45}
+.kpelapsed{display:block;width:100%;height:60px;margin:0 0 10px;border-radius:14px;border:2px solid #ffffff;background:#0b162a;color:#ffffff;font-size:1.3rem;font-weight:800;touch-action:manipulation}
+.kpelapsed.hidden{display:none}
+.kpelapsed span{color:#facc15}
+@media (max-width:360px){.rtbout .v{font-size:1.5rem}.rtbout.station .v{font-size:1.35rem}}
+.rtbtitle{white-space:nowrap}
+.rtbout.bingo .v{font-size:1.65rem}
+.rtbout.station.st-red .v{white-space:normal}
+.rtbout .u{line-height:1.15}
