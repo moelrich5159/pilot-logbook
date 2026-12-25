@@ -529,8 +529,8 @@
     var w90 = rollingWindow(90);
     var w365 = rollingWindow(365);
     var tiles = [
-      ['Total', fmt(all.total), 'All time'],
-      ['PIC', fmt(all.pic), 'All time'],
+      ['Total Rotary', fmt(all.total), 'All time'],
+      ['Total PIC', fmt(all.pic), 'All time'],
       ['30-Day', fmt(w30.total), w30.start + ' to ' + w30.end],
       ['90-Day', fmt(w90.total), w90.start + ' to ' + w90.end],
       ['Annual', fmt(w365.total), w365.start + ' to ' + w365.end]
@@ -550,15 +550,15 @@
     // Sliding windows show active metrics only. Combat, Night, NVG, MTP, and Instrument stay on the career totals above.
     var rows = [
       ['Window', function (t) { return t.start + ' to ' + t.end; }],
-      ['Total', function (t) { return fmt(t.total); }],
-      ['PIC', function (t) { return fmt(t.pic); }],
+      ['Total Rotary', function (t) { return fmt(t.total); }],
+      ['Total PIC', function (t) { return fmt(t.pic); }],
+      ['Vertical Reference', function (t) { return fmt(t.longLineHrs); }],
+      ['Mountain', function (t) { return fmt(t.mountainHrs); }],
+      ['Cross Country', function (t) { return fmt(t.xc); }],
+      ['Overwater', function (t) { return fmt(t.overwaterHrs); }],
       ['S-70 / UH-60', function (t) { return fmt(typeHrs(t, ['S-70', 'UH-60'])); }],
       ['Bell 206', function (t) { return fmt(typeHrs(t, ['Bell 206'])); }],
       ['Bell 205', function (t) { return fmt(typeHrs(t, ['Bell 205'])); }],
-      ['XC', function (t) { return fmt(t.xc); }],
-      ['Mountain', function (t) { return fmt(t.mountainHrs); }],
-      ['Overwater', function (t) { return fmt(t.overwaterHrs); }],
-      ['Long Line / Vert Ref', function (t) { return fmt(t.longLineHrs); }],
       ['Day Landings', function (t) { return String(t.dayLdg); }],
       ['Flights', function (t) { return String(t.rotorFlights); }]
     ];
@@ -577,17 +577,29 @@
 
   function renderTotals() {
     var t = computeTotals(state.entries);
+    function typeHrsAll(names) {
+      return state.entries.filter(function (e) { return !isFW(e) && names.indexOf(e.aircraftType) >= 0; })
+        .reduce(function (a, e) { return a + e.totalHrs; }, 0);
+    }
+    // Primary block, ordered for aerial firefighting / USFS experience reports.
     var kpis = [
-      ['Total Time', fmt(t.total)], ['PIC', fmt(t.pic)], ['SIC', fmt(t.sic)], ['Cross-Country', fmt(t.xc)],
-      ['Night (Unaided)', fmt(t.night)], ['NVG', fmt(t.nvg)], ['Night Total', fmt(t.night + t.nvg)], ['Combat', fmt(t.combatHrs)],
-      ['Overwater', fmt(t.overwaterHrs)], ['Long Line / Vert Ref', fmt(t.longLineHrs)],
-      ['Mountain / High-DA', fmt(t.mountainHrs)], ['External Load', fmt(t.externalLoadHrs)], ['MTP', fmt(t.mtp)],
-      ['Landings (Day / Night)', t.dayLdg + ' / ' + t.nightLdg], ['Rotorcraft', fmt(t.rotor)], ['Fixed Wing', fmt(t.fixedWing)]
+      ['Total Rotary', fmt(t.rotor)], ['Total PIC', fmt(t.pic)], ['Vertical Reference', fmt(t.longLineHrs)],
+      ['Mountain', fmt(t.mountainHrs)], ['Cross Country', fmt(t.xc)], ['Overwater', fmt(t.overwaterHrs)],
+      ['S-70 / UH-60', fmt(typeHrsAll(['S-70', 'UH-60']))]
     ];
     $('kpiGrid').innerHTML = kpis.map(function (k) { return '<div class="kpi"><div class="v">' + k[1] + '</div><div class="l">' + k[0] + '</div></div>'; }).join('');
-    var counts = [['Flights', t.flights], ['Overwater Flights', t.overwater], ['Long Line Flights', t.longLine], ['Mountain Flights', t.mountain],
-      ['Ext Load Flights', t.externalLoad], ['Hoist Flights', t.hoist], ['Fire Flights', t.fire], ['Alaska Flights', t.alaska], ['Combat Flights', t.combat],
-      ['Actual Inst', fmt(t.actualInst)], ['Sim Inst', fmt(t.simInst)]];
+    if ($('resumeGrid')) {
+      var resume = [
+        ['SIC', fmt(t.sic)], ['Bell 206', fmt(typeHrsAll(['Bell 206']))], ['Bell 205', fmt(typeHrsAll(['Bell 205']))],
+        ['Combat', fmt(t.combatHrs)], ['Night (Unaided)', fmt(t.night)], ['NVG', fmt(t.nvg)], ['Night Total', fmt(t.night + t.nvg)],
+        ['MTP', fmt(t.mtp)], ['Actual Inst', fmt(t.actualInst)], ['Sim Inst', fmt(t.simInst)], ['Instrument Total', fmt(t.actualInst + t.simInst)],
+        ['External Load', fmt(t.externalLoadHrs)], ['Landings (Day / Night)', t.dayLdg + ' / ' + t.nightLdg],
+        ['Fixed Wing', fmt(t.fixedWing)]
+      ];
+      $('resumeGrid').innerHTML = resume.map(function (k) { return '<div class="kpi"><div class="v">' + k[1] + '</div><div class="l">' + k[0] + '</div></div>'; }).join('');
+    }
+    var counts = [['Flights', t.rotorFlights], ['Overwater Flights', t.overwater], ['Long Line Flights', t.longLine], ['Mountain Flights', t.mountain],
+      ['Ext Load Flights', t.externalLoad], ['Hoist Flights', t.hoist], ['Fire Flights', t.fire], ['Alaska Flights', t.alaska]];
     $('countGrid').innerHTML = counts.map(function (k) { return '<div class="kpi"><div class="v">' + k[1] + '</div><div class="l">' + k[0] + '</div></div>'; }).join('');
     var rows = typeBreakdown();
     var html = '<thead><tr><th>Type</th><th>Total</th><th>PIC</th><th>SIC</th><th>XC</th><th>NVG</th><th>Mtn</th><th>LL</th><th>O/W</th><th>Flts</th></tr></thead><tbody>';
