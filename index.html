@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Logbook">
-<meta name="theme-color" content="#07111E">
+<meta name="theme-color" content="#060c18">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body class="dark">
@@ -241,9 +241,88 @@
 
   <!-- ======================= TAB: FLIGHT OPS ======================= -->
   <section class="view" id="view-fuel" aria-labelledby="fuelTitle">
-    <div class="viewhead"><h2 id="fuelTitle">Flight Ops</h2><span class="muted small">Works offline</span></div>
+    <div class="viewhead"><h2 id="fuelTitle">Flight Ops</h2><span class="offlinepill">OFFLINE OK</span></div>
+
+    <!-- 1. Instant Fuel Check -->
+    <div class="card fuelcard" id="fuelCheckCard">
+      <div class="fuelhead">
+        <h3 class="cardtitle">Instant Fuel Check</h3>
+        <span class="elapsedbadge" id="fbElapsedBadge">Not started</span>
+      </div>
+      <div class="fueltilegrid">
+        <button type="button" class="fueltile" id="fbStartTile" data-kp="start" aria-label="Start Fuel (lbs)">
+          <span class="tl">Start Fuel</span>
+          <span class="tv" id="fbStartDisp">&mdash;</span>
+          <span class="tu">lbs &middot; tap to set</span>
+        </button>
+        <button type="button" class="fueltile current" id="fbEndTile" data-kp="current" aria-label="Current Fuel (lbs)">
+          <span class="tl">Current Fuel</span>
+          <span class="tv" id="fbEndDisp">&mdash;</span>
+          <span class="tu">lbs &middot; tap to check</span>
+        </button>
+      </div>
+      <input type="hidden" id="fbStart">
+      <input type="hidden" id="fbEnd">
+      <input type="hidden" id="fbReserveLbs" value="400">
+
+      <div class="fuelhero" id="fbOut">
+        <div class="l">Burn Rate</div>
+        <div class="v" id="fbRate">&mdash;</div>
+        <div class="u" id="fbRateMin">lbs/hr</div>
+      </div>
+      <div class="fuelpair">
+        <div class="fout reserve" id="fbReserveBox">
+          <div class="l">Time to Reserve</div>
+          <div class="v" id="fbToReserve">&mdash;</div>
+          <div class="u" id="fbReserveNote">to reserve</div>
+        </div>
+        <div class="fout">
+          <div class="l">Total Endurance</div>
+          <div class="v" id="fbEndure">&mdash;</div>
+          <div class="u">on current fuel</div>
+        </div>
+      </div>
+      <div class="fuelburned" id="fbBurnedLine"><span id="fbBurnedWrap">Fuel Burned: <strong id="fbBurned">&mdash;</strong></span><span class="checkstamp" id="fbCheckStamp"></span></div>
+      <p class="fuelmsg" id="fbMsg">Tap START FUEL to begin.</p>
+      <div class="fuelactions">
+        <button type="button" class="btn refuelbtn" id="fbRefuelBtn">Refuel / Reset</button>
+        <button type="button" class="reservepill" id="fbReservePill" data-kp="reserve" aria-label="Reserve (lbs)">Reserve <strong id="fbReserveDisp">400</strong> lbs</button>
+      </div>
+    </div>
+
+    <!-- 2. Active Fire Sortie -->
+    <div class="card" id="dipCard">
+      <h3 class="cardtitle">Active Fire Sortie</h3>
+      <label class="field"><span>Fire Name</span><input type="text" id="dipFire" placeholder="e.g. Phelan Fire"></label>
+      <div class="fireline">
+        <label class="field"><span>Dip Site / Location</span><input type="text" id="dipSite" placeholder="e.g. Lake Alpha, or tap GPS"></label>
+        <button type="button" class="btn gpspill" id="dipGpsBtn">GPS</button>
+      </div>
+      <p class="muted small" id="dipGpsMsg"></p>
+      <div class="missionchecks">
+        <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
+        <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
+      </div>
+      <div class="dipcountrow">
+        <div class="dipcount" id="dipCount">0</div>
+        <div class="dipcountlbl">Dips &amp; Drops &middot; <span id="dipHookCount">0</span> hooks</div>
+      </div>
+      <button type="button" class="btn dipbtn" id="dipAddBtn">+1 DIP &amp; DROP</button>
+      <div class="btnrow dipminor">
+        <button type="button" class="btn" id="dipUndoBtn">Undo (&minus;1)</button>
+        <button type="button" class="btn" id="dipHookBtn">+1 Hook</button>
+      </div>
+      <h3 class="cardtitle" style="margin-top:14px">Dip Site Tally</h3>
+      <div id="dipTally" class="diptally"><p class="muted small">No dips yet this sortie.</p></div>
+      <details class="diplog"><summary>Sortie log (each tap)</summary><div id="dipLog" class="muted small"></div></details>
+      <div class="btnrow">
+        <button type="button" class="btn" id="dipResetBtn">Reset Sortie</button>
+      </div>
+    </div>
+
+    <!-- 3. Aircraft, Hobbs & Altitude -->
     <div class="card" id="opsAircraftCard">
-      <h3 class="cardtitle">Aircraft &amp; Hobbs</h3>
+      <h3 class="cardtitle">Aircraft, Hobbs &amp; Altitude</h3>
       <div class="grid2">
         <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
         <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
@@ -260,114 +339,39 @@
           <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
         </div>
       </div>
-      <div class="hobbsgrid">
-        <label class="field big"><span>Start Hobbs</span><input type="number" id="opsHobbsStart" inputmode="decimal" step="0.1" min="0" placeholder="Baseline"></label>
-        <label class="field big"><span>End Hobbs</span><input type="number" id="opsHobbsEnd" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+      <div class="hobstiles">
+        <button type="button" class="fueltile" id="opsHobbsStartTile" data-kp="hobbsStart" aria-label="Start Hobbs">
+          <span class="tl">Start Hobbs</span>
+          <span class="tv" id="opsHobbsStartDisp">&mdash;</span>
+        </button>
+        <button type="button" class="fueltile" id="opsHobbsEndTile" data-kp="hobbsEnd" aria-label="End Hobbs">
+          <span class="tl">End Hobbs</span>
+          <span class="tv" id="opsHobbsEndDisp">&mdash;</span>
+        </button>
         <div class="hobbsflight"><div class="l">Flight Time</div><div class="v" id="opsFlightTime">&mdash;</div><div class="u">hrs</div></div>
+        <button type="button" class="fueltile alttile" id="fbAltTile" data-kp="alt" aria-label="Altitude (ft)">
+          <span class="tl">Altitude</span>
+          <span class="tv" id="fbAltDisp">&mdash;</span>
+          <span class="tu">ft</span>
+        </button>
       </div>
-      <p class="muted small hobbsnote" id="opsHobbsNote">First time with a tail: enter its baseline Start Hobbs. After each logged flight, Start Hobbs rolls forward to the Ending Hobbs. Edit Start Hobbs anytime if someone else flew the ship.</p>
+      <input type="hidden" id="opsHobbsStart">
+      <input type="hidden" id="opsHobbsEnd">
+      <input type="hidden" id="fbAlt">
+      <p class="muted small hobbsnote" id="opsHobbsNote"></p>
     </div>
 
-    <h3 class="opsection">Flight Computer · Fuel Burn</h3>
-    <div class="card">
-      <div class="grid2">
-        <label class="field big"><span>Starting Fuel (lbs)</span><input type="number" id="fbStart" inputmode="decimal" step="1" min="0" placeholder="0"></label>
-        <label class="field big"><span>Ending / Current Fuel (lbs)</span><input type="number" id="fbEnd" inputmode="decimal" step="1" min="0" placeholder="0"></label>
-      </div>
-      <label class="field"><span>Altitude (ft) <small>· working altitude / DA for this burn check</small></span><input type="number" id="fbAlt" inputmode="numeric" step="100" placeholder="e.g. 8500"></label>
-    </div>
-
-    <div class="fuelout" id="fbOut">
-      <div class="fout"><div class="l">Fuel Burned</div><div class="v" id="fbBurned">&mdash;</div><div class="u">lbs</div></div>
-      <div class="fout hero"><div class="l">Burn Rate</div><div class="v" id="fbRate">&mdash;</div><div class="u" id="fbRateMin">lbs/hr</div></div>
-      <div class="fout"><div class="l">Time Remaining on Current Fuel</div><div class="v" id="fbEndure">&mdash;</div><div class="u">total endurance</div></div>
-      <div class="fout reserve"><div class="l">Time to Reserve</div><div class="v" id="fbToReserve">&mdash;</div><div class="u" id="fbReserveNote">safe remaining flight time</div></div>
-    </div>
-    <p class="muted small" id="fbMsg">Enter starting fuel, ending/current fuel, and elapsed time.</p>
-
-    <div class="card">
-      <h3 class="cardtitle">Elapsed Time</h3>
-      <div class="modeswitch" id="fbTimeMode">
-        <button type="button" class="modebtn active" data-fbmode="wheel" id="fbModeWheel">Scroll Wheel</button>
-        <button type="button" class="modebtn" data-fbmode="timer" id="fbModeTimer">Live Timer</button>
-      </div>
-      <div id="fbWheelWrap">
-        <div class="wheel" id="fbWheel" role="listbox" aria-label="Elapsed time">
-          <div class="wheelpad" aria-hidden="true"></div>
-          <div class="wheelitem" role="option" data-min="15">15m</div>
-          <div class="wheelitem" role="option" data-min="20">20m</div>
-          <div class="wheelitem" role="option" data-min="30">30m</div>
-          <div class="wheelitem" role="option" data-min="60">60m</div>
-          <div class="wheelitem" role="option" data-min="75">1h 15m</div>
-          <div class="wheelitem" role="option" data-min="80">1h 20m</div>
-          <div class="wheelitem" role="option" data-min="90">1h 30m</div>
-          <div class="wheelpad" aria-hidden="true"></div>
-        </div>
-        <div class="wheelbar" aria-hidden="true"></div>
-        <p class="muted small center" id="fbWheelSel">Selected: 30 min</p>
-      </div>
-      <div id="fbTimerWrap" class="hidden">
-        <div class="timerread" id="fbTimerRead">0:00:00</div>
-        <div class="btnrow">
-          <button type="button" class="btn primary" id="fbTimerStart">Start</button>
-          <button type="button" class="btn" id="fbTimerStop">Pause</button>
-          <button type="button" class="btn" id="fbTimerReset">Reset</button>
-        </div>
-        <button type="button" class="btn block" id="fbUseTimer">Use Timer</button>
-        <p class="muted small center" id="fbTimerNote">Timer keeps accurate time if the phone sleeps or you switch apps.</p>
-      </div>
-      <p class="muted small center" id="fbElapsedUsed"></p>
-    </div>
-
-    <div class="card">
-      <h3 class="cardtitle">Reserve / Bingo</h3>
-      <div class="modeswitch" id="fbReserveMode">
-        <button type="button" class="modebtn active" data-resmode="lbs" id="fbResLbs">Reserve lbs</button>
-        <button type="button" class="modebtn" data-resmode="min" id="fbResMin">Reserve minutes</button>
-      </div>
-      <label class="field" id="fbResLbsWrap"><span>Reserve / Bingo Fuel (lbs)</span><input type="number" id="fbReserveLbs" inputmode="decimal" step="10" min="0" value="400"></label>
-      <label class="field hidden" id="fbResMinWrap"><span>Reserve Time (minutes, e.g. 20 VFR)</span><input type="number" id="fbReserveMin" inputmode="decimal" step="5" min="0" value="20"></label>
-    </div>
-
-    <h3 class="opsection">Active Fire Sortie · Dips &amp; Drops</h3>
-    <div class="card" id="dipCard">
-      <label class="field"><span>Fire Name</span><input type="text" id="dipFire" placeholder="e.g. Phelan Fire"></label>
-      <div class="fireline">
-        <label class="field"><span>Dip Site / Location</span><input type="text" id="dipSite" placeholder="e.g. Lake Alpha, or tap GPS"></label>
-        <button type="button" class="btn small copybtn" id="dipGpsBtn">GPS</button>
-      </div>
-      <p class="muted small" id="dipGpsMsg"></p>
-      <div class="missionchecks">
-        <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
-        <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
-      </div>
-      <div class="dipcount" id="dipCount">0</div>
-      <div class="muted small center">Dips &amp; Drops this sortie · <span id="dipHookCount">0</span> hooks</div>
-      <button type="button" class="btn dipbtn" id="dipAddBtn">+1 DIP &amp; DROP</button>
-      <div class="btnrow">
-        <button type="button" class="btn" id="dipUndoBtn">Undo (−1)</button>
-        <button type="button" class="btn" id="dipHookBtn">+1 Hook</button>
-      </div>
-      <h3 class="cardtitle" style="margin-top:12px">Dip Site Tally</h3>
-      <div id="dipTally" class="diptally"><p class="muted small">No dips yet this sortie.</p></div>
-      <details class="diplog"><summary>Sortie log (each tap)</summary><div id="dipLog" class="muted small"></div></details>
-      <div class="btnrow">
-        <button type="button" class="btn" id="dipSendBtn">Edit in Log Flight</button>
-        <button type="button" class="btn" id="dipResetBtn">Reset Sortie</button>
-      </div>
-      <p class="muted small">Saved on this phone automatically, even if the screen locks.</p>
-    </div>
-
+    <!-- 4. Log Flight -->
     <div class="card" id="opsLogCard">
       <h3 class="cardtitle">Log This Flight</h3>
       <div class="opspreview" id="opsPreview" aria-live="polite"></div>
       <div class="formwarn hidden" id="opsLogWarn"></div>
-      <button type="button" class="btn primary bigbtn" id="opsLogBtn">Log Flight</button>
-      <button type="button" class="btn block" id="opsEditBtn">Edit in Log Flight</button>
-      <p class="muted small">Logs PIC = flight time, fire name, dip sites, dips/drops, hooks, fuel burn rate, altitude and Hobbs. Then rolls this tail's Start Hobbs forward and clears End Hobbs and the counters. Fire name, tail and aircraft stay for the next sortie.</p>
+      <button type="button" class="btn primary bigbtn opslogbtn" id="opsLogBtn">Log Flight</button>
+      <div class="btnrow">
+        <button type="button" class="btn" id="opsEditBtn">Edit in Log Flight</button>
+        <button type="button" class="btn hidden" id="dipSendBtn" aria-hidden="true" tabindex="-1">Edit in Log Flight</button>
+      </div>
     </div>
-
-
   </section>
 
   <!-- ======================= TAB 4: BACKUP & SYNC ======================= -->
@@ -441,12 +445,12 @@
 </main>
 
 <nav class="tabs" aria-label="Main">
-  <button type="button" class="tab active" data-view="log"><span class="ticon">＋</span><span>Log Flight</span></button>
-  <button type="button" class="tab" data-view="history"><span class="ticon">☰</span><span>Logbook</span></button>
-  <button type="button" class="tab" data-view="totals"><span class="ticon">Σ</span><span>Totals</span></button>
-  <button type="button" class="tab" data-view="limits"><span class="ticon">⏱</span><span>USFS</span></button>
-  <button type="button" class="tab" data-view="fuel"><span class="ticon">⛽</span><span>Flight Ops</span></button>
-  <button type="button" class="tab" data-view="backup"><span class="ticon">☁</span><span>Backup</span></button>
+  <button type="button" class="tab active" data-view="log"><span class="ticon">&#9998;</span><span>Log</span></button>
+  <button type="button" class="tab" data-view="fuel"><span class="ticon">&#9992;</span><span>Flight Ops</span></button>
+  <button type="button" class="tab" data-view="history"><span class="ticon">&#9776;</span><span>Logbook</span></button>
+  <button type="button" class="tab" data-view="totals"><span class="ticon">&#931;</span><span>Totals</span></button>
+  <button type="button" class="tab" data-view="limits"><span class="ticon">&#9201;</span><span>USFS</span></button>
+  <button type="button" class="tab" data-view="backup"><span class="ticon">&#9729;</span><span>Backup</span></button>
 </nav>
 
 <div class="modal hidden" id="entryModal" role="dialog" aria-modal="true">
@@ -461,6 +465,33 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" class="toastbtn hidden" id="toastAction">View in Logbook</button></div>
+
+<!-- Cockpit numeric keypad -->
+<div class="kp hidden" id="cockpitPad" role="dialog" aria-modal="true" aria-labelledby="kpLabel">
+  <div class="kpsheet">
+    <div class="kplabel" id="kpLabel">CURRENT FUEL (LBS)</div>
+    <div class="kpvalue" id="kpValue">&nbsp;</div>
+    <div class="kpgrid">
+      <button type="button" class="kpkey" data-k="1">1</button>
+      <button type="button" class="kpkey" data-k="2">2</button>
+      <button type="button" class="kpkey" data-k="3">3</button>
+      <button type="button" class="kpkey" data-k="4">4</button>
+      <button type="button" class="kpkey" data-k="5">5</button>
+      <button type="button" class="kpkey" data-k="6">6</button>
+      <button type="button" class="kpkey" data-k="7">7</button>
+      <button type="button" class="kpkey" data-k="8">8</button>
+      <button type="button" class="kpkey" data-k="9">9</button>
+      <button type="button" class="kpkey" data-k=".">.</button>
+      <button type="button" class="kpkey" data-k="0">0</button>
+      <button type="button" class="kpkey kpback" data-k="back" aria-label="Backspace">&#9003;</button>
+    </div>
+    <div class="kpactions">
+      <button type="button" class="kpact" id="kpClear">CLEAR</button>
+      <button type="button" class="kpact" id="kpCancel">CANCEL</button>
+      <button type="button" class="kpact kpset" id="kpSet">SET</button>
+    </div>
+  </div>
+</div>
 <script src="./app.js"></script>
 </body>
 </html>

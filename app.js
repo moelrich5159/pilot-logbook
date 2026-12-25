@@ -193,7 +193,7 @@
     if (v === 'totals') renderTotals();
     if (v === 'backup') renderBackup();
     if (v === 'limits') renderLimits();
-    if (v === 'fuel') { renderFuel(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsPreview(); }
+    if (v === 'fuel') { renderFuel(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsTiles(); renderOpsPreview(); }
     if (v === 'log' && !state.editingId && $('fHobbsEnd').value === '') prefillFormHobbs();
     window.scrollTo(0, 0);
   }
@@ -1485,170 +1485,254 @@
       return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>';
     }).join('') + '</tbody>';
   }
-  // ======================= Offline fuel burn calculator =======================
-  var FUEL_LS = { timer: 'hlog.fuelTimer.v1', prefs: 'hlog.fuelPrefs.v1' };
-  var fuel = { mode: 'wheel', wheelMin: 30, resMode: 'lbs' };
+  // ======================= Instant Fuel Check (internal UTC clock) =======================
+  // hlog.fuelCheck.v2 = { start, startTime, current, checkTime, reserve }
+  // startTime / checkTime are Date.now() epoch ms (UTC), so screen lock and time-zone changes never skew elapsed time.
+  var FUEL_LS = { check: 'hlog.fuelCheck.v2', prefs: 'hlog.fuelPrefs.v1' };
   var fuelTick = null;
-  function timerState() { return load(FUEL_LS.timer, null) || { running: false, startedAt: 0, accumMs: 0 }; }
-  function timerElapsedMs(t) {
-    t = t || timerState();
-    return (t.accumMs || 0) + (t.running && t.startedAt ? Math.max(0, Date.now() - t.startedAt) : 0);
+  function fuelState() {
+    var f = load(FUEL_LS.check, null) || {};
+    return {
+      start: f.start === undefined || f.start === null ? '' : String(f.start),
+      startTime: +f.startTime || 0,
+      current: f.current === undefined || f.current === null ? '' : String(f.current),
+      checkTime: +f.checkTime || 0,
+      reserve: f.reserve === undefined || f.reserve === null || f.reserve === '' ? '400' : String(f.reserve)
+    };
   }
-  function hms(ms) {
-    var s = Math.floor(ms / 1000);
-    return Math.floor(s / 3600) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60);
-  }
+  function saveFuel(f) { save(FUEL_LS.check, f); }
   function hm(hours) {
     if (!isFinite(hours) || hours < 0) return '\u2014';
     var mins = Math.floor(hours * 60 + 1e-6);
     return Math.floor(mins / 60) + 'h ' + pad(mins % 60) + 'm';
   }
-  function fuelElapsedMin() {
-    if (fuel.mode === 'timer') return timerElapsedMs() / 60000;
-    return fuel.wheelMin;
+  function elapsedMs(f) {
+    f = f || fuelState();
+    return f.startTime ? Math.max(0, Date.now() - f.startTime) : 0;
   }
-  function renderFuelTimer() {
-    var t = timerState();
-    $('fbTimerRead').textContent = hms(timerElapsedMs(t));
-    $('fbTimerStart').textContent = t.running ? 'Running' : ((t.accumMs || 0) > 0 ? 'Resume' : 'Start');
-    $('fbTimerStart').disabled = !!t.running;
+  function timerElapsedMs() { return elapsedMs(); }
+  function clockHM(ms) {
+    try { var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); } catch (e) { return ''; }
+  }
+  function numOrNaN(v) { return v === '' || v === null || v === undefined ? NaN : parseFloat(v); }
+  // Burn-rate computation from the last Current Fuel check.
+  function fuelCalc() {
+    var f = fuelState();
+    var start = numOrNaN(f.start), cur = numOrNaN(f.current);
+    var out = { f: f, ok: false, msg: '', start: start, cur: cur };
+    if (!f.startTime || isNaN(start)) { out.msg = 'Tap START FUEL to begin.'; return out; }
+    if (!f.checkTime || isNaN(cur)) { out.msg = 'Tap CURRENT FUEL anytime to check burn rate.'; return out; }
+    var mins = Math.max(0, f.checkTime - f.startTime) / 60000;
+    out.mins = mins;
+    out.burned = start - cur;
+    if (out.burned < 0) { out.msg = 'Current fuel is higher than Start Fuel. Check the reading or tap Refuel / Reset.'; return out; }
+    if (out.burned === 0) { out.msg = 'No fuel burned yet between Start Fuel and Current Fuel.'; return out; }
+    if (mins < 1) { out.msg = 'Less than 1 minute since Start Fuel \u2014 check again shortly.'; return out; }
+    out.rate = out.burned / (mins / 60);
+    out.reserve = numOrNaN(f.reserve) || 0;
+    // Live countdown: subtract time passed since the last check.
+    var sinceCheckHrs = Math.max(0, Date.now() - f.checkTime) / 3600000;
+    out.endure = cur / out.rate - sinceCheckHrs;
+    out.toRes = (cur - out.reserve) / out.rate - sinceCheckHrs;
+    out.ok = true;
+    return out;
   }
   function startFuelTicker() {
     if (fuelTick) clearInterval(fuelTick);
     fuelTick = setInterval(function () {
       if (state.view !== 'fuel') return;
-      if (fuel.mode === 'timer') { renderFuelTimer(); if (timerState().running) renderFuel(); }
-    }, 1000);
+      renderFuel();
+    }, 15000);
+  }
+  function renderFuelTiles() {
+    var f = fuelState();
+    $('fbStart').value = f.start; $('fbEnd').value = f.current; $('fbReserveLbs').value = f.reserve;
+    $('fbStartDisp').textContent = f.start === '' ? '\u2014' : Math.round(+f.start).toLocaleString();
+    $('fbEndDisp').textContent = f.current === '' ? '\u2014' : Math.round(+f.current).toLocaleString();
+    $('fbReserveDisp').textContent = Math.round(+f.reserve || 0).toLocaleString();
+    $('fbStartTile').classList.toggle('set', f.start !== '');
+    $('fbEndTile').classList.toggle('set', f.current !== '');
   }
   function renderFuel() {
     if (!$('fbOut')) return;
-    renderFuelTimer();
-    var start = parseFloat($('fbStart').value), end = parseFloat($('fbEnd').value);
-    var mins = fuelElapsedMin();
-    var msg = '';
+    renderFuelTiles();
+    var c = fuelCalc();
+    var f = c.f;
     var set = function (id, v) { $(id).textContent = v; };
-    $('fbElapsedUsed').textContent = 'Elapsed time used: ' + (mins > 0 ? (Math.round(mins * 10) / 10) + ' min' + (fuel.mode === 'timer' ? ' (timer)' : ' (scroll wheel)') : '\u2014');
-    if (isNaN(start) || isNaN(end)) {
-      ['fbBurned', 'fbRate', 'fbEndure', 'fbToReserve'].forEach(function (id) { set(id, '\u2014'); });
-      set('fbRateMin', 'lbs/hr');
-      $('fbMsg').textContent = 'Enter starting fuel, ending/current fuel, and elapsed time.';
-      return;
-    }
-    var burned = start - end;
-    set('fbBurned', Math.round(burned).toLocaleString());
-    if (burned < 0) msg = 'Ending/current fuel is higher than starting fuel.';
-    if (!(mins > 0)) msg = msg || 'Start the timer to get a burn rate.';
-    if (burned <= 0 || !(mins > 0)) {
+    var badge = $('fbElapsedBadge');
+    if (f.startTime) {
+      var el = elapsedMs(f);
+      badge.textContent = 'Elapsed: ' + hm(el / 3600000) + ' \u00b7 since ' + clockHM(f.startTime);
+      badge.classList.add('live');
+    } else { badge.textContent = 'Not started'; badge.classList.remove('live'); }
+    var box = $('fbReserveBox');
+    box.classList.remove('st-green', 'st-amber', 'st-red');
+    if (!c.ok) {
       set('fbRate', '\u2014'); set('fbRateMin', 'lbs/hr'); set('fbEndure', '\u2014'); set('fbToReserve', '\u2014');
-      $('fbMsg').textContent = msg || 'Fuel burned must be more than 0.';
+      set('fbReserveNote', 'reserve ' + Math.round(+f.reserve || 0).toLocaleString() + ' lbs');
+      $('fbBurned').textContent = (!isNaN(c.burned) && f.checkTime) ? Math.round(c.burned).toLocaleString() + ' lbs' : '\u2014';
+      $('fbCheckStamp').textContent = f.checkTime ? 'Checked ' + clockHM(f.checkTime) : '';
+      $('fbMsg').textContent = c.msg;
+      renderOpsPreviewSafe();
       return;
     }
-    var rate = burned / (mins / 60);
-    set('fbRate', Math.round(rate).toLocaleString());
-    set('fbRateMin', 'lbs/hr \u00b7 ' + (Math.round(rate / 60 * 10) / 10).toFixed(1) + ' lbs/min');
-    set('fbEndure', hm(end / rate));
-    var reserveLbs;
-    if (fuel.resMode === 'min') {
-      var rm = parseFloat($('fbReserveMin').value) || 0;
-      reserveLbs = rate * rm / 60;
-      $('fbReserveNote').textContent = rm + ' min reserve \u2248 ' + Math.round(reserveLbs) + ' lbs';
-    } else {
-      reserveLbs = parseFloat($('fbReserveLbs').value) || 0;
-      $('fbReserveNote').textContent = 'reserve ' + Math.round(reserveLbs) + ' lbs \u2248 ' + hm(reserveLbs / rate);
-    }
-    var toRes = (end - reserveLbs) / rate;
-    set('fbToReserve', toRes <= 0 ? '0h 00m' : hm(toRes));
-    if (toRes <= 0) msg = 'At or below reserve fuel.';
-    $('fbMsg').textContent = msg;
+    set('fbRate', Math.round(c.rate).toLocaleString());
+    set('fbRateMin', 'lbs/hr \u00b7 ' + (Math.round(c.rate / 60 * 10) / 10).toFixed(1) + ' lbs/min');
+    set('fbEndure', c.endure <= 0 ? '0h 00m' : hm(c.endure));
+    set('fbToReserve', c.toRes <= 0 ? '0h 00m' : hm(c.toRes));
+    set('fbReserveNote', 'reserve ' + Math.round(c.reserve).toLocaleString() + ' lbs');
+    if (c.toRes <= 0 || c.toRes < 10 / 60) box.classList.add('st-red');
+    else if (c.toRes < 0.5) box.classList.add('st-amber');
+    else box.classList.add('st-green');
+    $('fbBurned').textContent = Math.round(c.burned).toLocaleString() + ' lbs in ' + Math.round(c.mins) + 'm';
+    $('fbCheckStamp').textContent = 'Checked ' + clockHM(f.checkTime);
+    $('fbMsg').textContent = c.toRes <= 0 ? 'AT OR BELOW RESERVE FUEL.' : (c.msg || '');
+    $('fbMsg').classList.toggle('warn', c.toRes <= 0);
+    renderOpsPreviewSafe();
   }
-  function saveFuelPrefs() {
-    save(FUEL_LS.prefs, { start: $('fbStart').value, end: $('fbEnd').value, wheelMin: fuel.wheelMin, mode: fuel.mode, resMode: fuel.resMode, resLbs: $('fbReserveLbs').value, resMin: $('fbReserveMin').value });
+  function renderOpsPreviewSafe() { if (typeof renderOpsPreview === 'function' && $('opsPreview')) renderOpsPreview(); }
+  function setStartFuel(v) {
+    var f = fuelState();
+    f.start = v;
+    // First SET starts the clock. Correcting Start Fuel later keeps the original clock; Refuel / Reset starts a new cycle.
+    if (!f.startTime) f.startTime = Date.now();
+    saveFuel(f); renderFuel();
   }
-  var WHEEL_ITEM = 44;
-  function wheelItems() { return Array.prototype.slice.call($('fbWheel').querySelectorAll('.wheelitem')); }
-  function markWheel(idx) {
-    var items = wheelItems();
-    items.forEach(function (it, i) { it.classList.toggle('sel', i === idx); it.setAttribute('aria-selected', i === idx ? 'true' : 'false'); });
-    fuel.wheelMin = +items[idx].dataset.min;
-    $('fbWheelSel').textContent = 'Selected: ' + items[idx].textContent;
+  function setCurrentFuel(v) {
+    var f = fuelState();
+    if (!f.startTime || f.start === '') { toast('Set START FUEL first'); return; }
+    f.current = v; f.checkTime = Date.now();
+    saveFuel(f); renderFuel();
   }
-  function wheelScrollTo(min, smooth) {
-    var items = wheelItems();
-    var idx = items.findIndex(function (it) { return +it.dataset.min === min; });
-    if (idx < 0) idx = 2;
-    $('fbWheel').scrollTo({ top: idx * WHEEL_ITEM, behavior: smooth ? 'smooth' : 'auto' });
-    markWheel(idx);
+  function setReserve(v) {
+    var f = fuelState();
+    f.reserve = v === '' ? '400' : v;
+    saveFuel(f); renderFuel();
   }
-  function setFuelMode(mode) {
-    fuel.mode = mode;
-    $('fbWheelWrap').classList.toggle('hidden', mode !== 'wheel');
-    $('fbTimerWrap').classList.toggle('hidden', mode !== 'timer');
-    Array.prototype.forEach.call(document.querySelectorAll('#fbTimeMode .modebtn'), function (b) { b.classList.toggle('active', b.dataset.fbmode === mode); });
-    if (mode === 'wheel') wheelScrollTo(fuel.wheelMin, false);
-    renderFuel(); saveFuelPrefs();
-  }
-  function setReserveMode(mode) {
-    fuel.resMode = mode;
-    $('fbResLbsWrap').classList.toggle('hidden', mode !== 'lbs');
-    $('fbResMinWrap').classList.toggle('hidden', mode !== 'min');
-    Array.prototype.forEach.call(document.querySelectorAll('#fbReserveMode .modebtn'), function (b) { b.classList.toggle('active', b.dataset.resmode === mode); });
-    renderFuel(); saveFuelPrefs();
+  function refuelReset() {
+    var f = fuelState();
+    if ((f.start !== '' || f.startTime) && !confirm('Refuel / Reset: clear Start Fuel, Current Fuel and the clock for the next fuel cycle?')) return;
+    saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, reserve: f.reserve });
+    $('fbMsg').classList.remove('warn');
+    renderFuel();
+    toast('Fuel check reset \u00b7 tap START FUEL');
   }
   function initFuel() {
-    var p = load(FUEL_LS.prefs, null);
-    if (p) {
-      $('fbStart').value = p.start || ''; $('fbEnd').value = p.end || '';
-      if (p.wheelMin) fuel.wheelMin = p.wheelMin;
-      if (p.resLbs !== undefined && p.resLbs !== '') $('fbReserveLbs').value = p.resLbs;
-      if (p.resMin !== undefined && p.resMin !== '') $('fbReserveMin').value = p.resMin;
+    if (!$('fuelCheckCard')) return;
+    // Carry over any values saved by the old timer/wheel calculator.
+    if (!load(FUEL_LS.check, null)) {
+      var p = load(FUEL_LS.prefs, null);
+      if (p) saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, reserve: p.resLbs || '400' });
     }
-    ['fbStart', 'fbEnd', 'fbReserveLbs', 'fbReserveMin'].forEach(function (id) {
-      $(id).addEventListener('input', function () { renderFuel(); saveFuelPrefs(); });
+    $('fbRefuelBtn').addEventListener('click', refuelReset);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) renderFuel(); });
+    renderFuel();
+  }
+
+  // ======================= Cockpit numeric keypad =======================
+  var KP_FIELDS = {
+    start: { label: 'START FUEL (LBS)', input: 'fbStart', decimal: false },
+    current: { label: 'CURRENT FUEL (LBS)', input: 'fbEnd', decimal: false },
+    reserve: { label: 'RESERVE (LBS)', input: 'fbReserveLbs', decimal: false },
+    hobbsStart: { label: 'START HOBBS', input: 'opsHobbsStart', decimal: true },
+    hobbsEnd: { label: 'END HOBBS', input: 'opsHobbsEnd', decimal: true },
+    alt: { label: 'ALTITUDE (FT)', input: 'fbAlt', decimal: false }
+  };
+  var kp = { field: null, buf: '', fresh: true };
+  function kpRender() {
+    $('kpValue').textContent = kp.buf === '' ? '\u2014' : kp.buf;
+  }
+  function openKeypad(field) {
+    var def = KP_FIELDS[field];
+    if (!def || !$('cockpitPad')) return;
+    kp.field = field; kp.fresh = true;
+    var v = $(def.input).value;
+    if (field === 'start' || field === 'current' || field === 'reserve') v = fuelState()[field === 'start' ? 'start' : field === 'current' ? 'current' : 'reserve'];
+    kp.buf = v === '' || v === undefined ? '' : String(v);
+    $('kpLabel').textContent = def.label;
+    $('kpSet').textContent = field === 'current' ? 'CHECK' : 'SET';
+    kpRender();
+    $('cockpitPad').classList.remove('hidden');
+    document.body.classList.add('kpopen');
+  }
+  function closeKeypad() {
+    $('cockpitPad').classList.add('hidden');
+    document.body.classList.remove('kpopen');
+    kp.field = null;
+  }
+  function kpKey(k) {
+    var def = KP_FIELDS[kp.field];
+    if (!def) return;
+    if (k === 'back') { kp.buf = kp.fresh ? '' : kp.buf.slice(0, -1); kp.fresh = false; kpRender(); return; }
+    if (kp.fresh) { kp.buf = ''; kp.fresh = false; }
+    if (k === '.') {
+      if (!def.decimal || kp.buf.indexOf('.') >= 0) return;
+      kp.buf = (kp.buf === '' ? '0' : kp.buf) + '.';
+    } else {
+      if (kp.buf.replace('.', '').length >= 7) return;
+      if (kp.buf === '0') kp.buf = '';
+      kp.buf += k;
+    }
+    kpRender();
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
+  }
+  function kpCommit() {
+    var field = kp.field, def = KP_FIELDS[field];
+    if (!def) return;
+    var v = kp.buf;
+    if (v.charAt(v.length - 1) === '.') v = v.slice(0, -1);
+    if (v !== '' && isNaN(parseFloat(v))) v = '';
+    if (field === 'start') {
+      if (v === '') { toast('Enter Start Fuel'); return; }
+      setStartFuel(String(Math.round(parseFloat(v))));
+    } else if (field === 'current') {
+      if (v === '') { toast('Enter Current Fuel'); return; }
+      setCurrentFuel(String(Math.round(parseFloat(v))));
+    } else if (field === 'reserve') {
+      setReserve(v === '' ? '400' : String(Math.round(parseFloat(v))));
+    } else if (field === 'hobbsStart') {
+      var hs = $('opsHobbsStart');
+      hs.value = v === '' ? '' : hobbsStr(hobbsVal(v));
+      hs.dispatchEvent(new Event('input')); hs.dispatchEvent(new Event('change'));
+    } else if (field === 'hobbsEnd') {
+      var he = $('opsHobbsEnd');
+      he.value = v === '' ? '' : hobbsStr(hobbsVal(v));
+      he.dispatchEvent(new Event('input'));
+    } else if (field === 'alt') {
+      var al = $('fbAlt');
+      al.value = v === '' ? '' : String(Math.round(parseFloat(v)));
+      al.dispatchEvent(new Event('input'));
+    }
+    closeKeypad();
+    renderOpsTiles();
+    renderFuel();
+  }
+  function renderOpsTiles() {
+    if (!$('opsHobbsStartDisp')) return;
+    var s = $('opsHobbsStart').value, e = $('opsHobbsEnd').value, a = $('fbAlt').value;
+    $('opsHobbsStartDisp').textContent = s === '' ? '\u2014' : hobbsStr(hobbsVal(s));
+    $('opsHobbsEndDisp').textContent = e === '' ? '\u2014' : hobbsStr(hobbsVal(e));
+    $('fbAltDisp').textContent = a === '' ? '\u2014' : Math.round(+a).toLocaleString();
+  }
+  function initKeypad() {
+    if (!$('cockpitPad')) return;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-kp]'), function (b) {
+      b.addEventListener('click', function (ev) { ev.preventDefault(); openKeypad(b.dataset.kp); });
     });
-    Array.prototype.forEach.call(document.querySelectorAll('#fbTimeMode .modebtn'), function (b) {
-      b.addEventListener('click', function () { setFuelMode(b.dataset.fbmode); });
+    Array.prototype.forEach.call(document.querySelectorAll('#cockpitPad .kpkey'), function (b) {
+      b.addEventListener('click', function () { kpKey(b.dataset.k); });
     });
-    Array.prototype.forEach.call(document.querySelectorAll('#fbReserveMode .modebtn'), function (b) {
-      b.addEventListener('click', function () { setReserveMode(b.dataset.resmode); });
+    $('kpClear').addEventListener('click', function () { kp.buf = ''; kp.fresh = false; kpRender(); });
+    $('kpCancel').addEventListener('click', closeKeypad);
+    $('kpSet').addEventListener('click', kpCommit);
+    $('cockpitPad').addEventListener('click', function (ev) { if (ev.target === $('cockpitPad')) closeKeypad(); });
+    document.addEventListener('keydown', function (ev) {
+      if (!kp.field) return;
+      if (/^[0-9.]$/.test(ev.key)) kpKey(ev.key);
+      else if (ev.key === 'Backspace') kpKey('back');
+      else if (ev.key === 'Enter') kpCommit();
+      else if (ev.key === 'Escape') closeKeypad();
     });
-    var wheel = $('fbWheel');
-    var snapT = null;
-    wheel.addEventListener('scroll', function () {
-      var idx = Math.max(0, Math.min(wheelItems().length - 1, Math.round(wheel.scrollTop / WHEEL_ITEM)));
-      if (+wheelItems()[idx].dataset.min !== fuel.wheelMin) { markWheel(idx); renderFuel(); }
-      clearTimeout(snapT);
-      snapT = setTimeout(function () { saveFuelPrefs(); }, 200);
-    }, { passive: true });
-    wheel.addEventListener('click', function (ev) {
-      var it = ev.target.closest('.wheelitem');
-      if (!it) return;
-      var idx = wheelItems().indexOf(it);
-      markWheel(idx);
-      wheel.scrollTo({ top: idx * WHEEL_ITEM, behavior: 'smooth' });
-      renderFuel(); saveFuelPrefs();
-    });
-    $('fbTimerStart').addEventListener('click', function () {
-      var t = timerState();
-      if (t.running) return;
-      t.running = true; t.startedAt = Date.now();
-      save(FUEL_LS.timer, t); renderFuelTimer(); renderFuel();
-    });
-    $('fbTimerStop').addEventListener('click', function () {
-      var t = timerState();
-      if (t.running) { t.accumMs = timerElapsedMs(t); t.running = false; t.startedAt = 0; save(FUEL_LS.timer, t); }
-      renderFuelTimer(); renderFuel();
-    });
-    $('fbTimerReset').addEventListener('click', function () {
-      save(FUEL_LS.timer, { running: false, startedAt: 0, accumMs: 0 });
-      renderFuelTimer(); renderFuel();
-    });
-    $('fbUseTimer').addEventListener('click', function () {
-      if (!(timerElapsedMs() > 0)) { toast('Start the timer first'); return; }
-      setFuelMode('timer');
-      toast('Using timer: ' + hms(timerElapsedMs()));
-    });
-    setReserveMode(p && p.resMode === 'min' ? 'min' : 'lbs');
-    setFuelMode(p && p.mode === 'timer' ? 'timer' : 'wheel');
   }
 
   // One-time baseline update: External Load carry-over 150.0 on the 2017-04-30 UH-60 row.
@@ -1717,7 +1801,7 @@
   }
   function initDip() {
     if (!$('dipCard')) return;
-    $('dipFire').addEventListener('input', function () { var d = dipState(); d.fire = this.value.trim(); saveDip(d);  renderOpsPreview(); });
+    $('dipFire').addEventListener('input', function () { var d = dipState(); d.fire = this.value.trim(); saveDip(d);  renderOpsPreview(); renderOpsTiles(); });
     $('dipSite').addEventListener('input', function () { var d = dipState(); d.site = this.value.trim(); saveDip(d); });
     $('dipAddBtn').addEventListener('click', function () {
       var d = dipState();
@@ -1864,6 +1948,7 @@
     return Math.round((parseFloat(b) - parseFloat(a)) * 10) / 10;
   }
   function updateOpsHobbs() {
+    renderOpsTiles();
     var d = opsFlightTime();
     var note = $('opsHobbsNote');
     var tail = opsTail();
@@ -1888,10 +1973,8 @@
     loadOpsStartHobbs();
   }
   function currentBurnRate() {
-    var start = parseFloat($('fbStart').value), end = parseFloat($('fbEnd').value);
-    var mins = fuelElapsedMin();
-    if (isNaN(start) || isNaN(end) || !(mins > 0) || start - end <= 0) return 0;
-    return Math.round((start - end) / (mins / 60));
+    var c = fuelCalc();
+    return c.ok ? Math.round(c.rate) : 0;
   }
   function opsMissionLabel() {
     var b = $('opsBucketChk').checked, t = $('opsTankedChk').checked;
@@ -2121,7 +2204,7 @@
         renderOpsPreview();
       });
     });
-    $('fbAlt').addEventListener('input', function () { var s = opsState(); s.alt = this.value; saveOps(s); renderOpsPreview(); });
+    $('fbAlt').addEventListener('input', function () { var s = opsState(); s.alt = this.value; saveOps(s); renderOpsPreview(); renderOpsTiles(); });
     ['fbStart', 'fbEnd'].forEach(function (id) { $(id).addEventListener('input', renderOpsPreview); });
     $('opsLogBtn').addEventListener('click', logOpsFlight);
     $('opsEditBtn').addEventListener('click', editOpsInLogFlight);
@@ -2171,6 +2254,7 @@
     initFuel();
     initDip();
     initOps();
+    initKeypad();
     $('cancelEditBtn').addEventListener('click', function () { resetForm(); showView('history'); });
     $('fType').addEventListener('change', function () {
       $('customTypeRow').classList.toggle('hidden', this.value !== '__custom');
@@ -2312,7 +2396,7 @@
   }
 
   // Exposed for testing only.
-  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
+  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
