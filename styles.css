@@ -429,3 +429,54 @@ body.dark .btn.dipbtn,.btn.dipbtn{background:#ff5a1f;border:3px solid #ffffff;co
 body.dark .btn.primary,body .btn.primary{background:#ff5a1f;border-color:#ffffff;color:#ffffff}
 body.dark .btn.gpspill{background:#060c18!important;color:#ffffff!important}
 .dipcount{color:#ffffff}
+
+/* ======================= v15: Flight Ops phase-flow checklist ======================= */
+.opsstrip{padding:10px 12px}
+.opsstriprow{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.opsstrip .field{margin:0}
+.opsstrip select{min-height:52px;font-size:1.05rem;width:100%}
+.ftpills{grid-column:1 / -1;display:flex;align-items:baseline;justify-content:center;gap:10px;min-height:44px;padding:6px 12px;border-radius:12px;border:3px solid #ff5a1f;background:#060c18;color:#ffffff}
+.ftpills .l,.ftpills .u{font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#e2e8f0}
+.ftpills strong{font-size:1.7rem;font-weight:800;font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.ftpills.warn{border-color:#ff4d4f}
+.ftpills.warn strong{color:#ff4d4f;font-size:1.2rem}
+
+.phasehead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.phasehead .cardtitle{margin:0}
+.phasecount{font-size:.85rem;font-weight:800;padding:4px 10px;border-radius:999px;border:2px solid #8fa3bf;color:#ffffff;font-variant-numeric:tabular-nums}
+.phasebanner{font-size:.95rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#ff7a45;margin:2px 2px 8px}
+body:not(.dark) .phasebanner{color:#c2410c}
+
+.cklist{display:flex;flex-direction:column;gap:8px}
+.ckrow{display:flex;align-items:center;gap:14px;min-height:56px;padding:8px 14px;border-radius:14px;border:2px solid #cbd5e1;background:#0b162a;color:#ffffff;cursor:pointer;user-select:none;touch-action:manipulation}
+body:not(.dark) .ckrow{background:#0b162a;color:#ffffff;border-color:#000}
+.ckrow:active{background:#14233d;border-color:#ff5a1f}
+.ckbox{flex:none;width:34px;height:34px;border-radius:9px;border:3px solid #ffffff;background:#060c18}
+.cklabel{font-size:1.2rem;font-weight:800;color:#ffffff;letter-spacing:.01em}
+.ckrow.ckhobbs{display:grid;grid-template-columns:1fr auto auto;gap:10px;cursor:default;padding:8px 10px 8px 14px}
+.ckrow.ckhobbs:active{background:#0b162a;border-color:#cbd5e1}
+.ckhobbstile{min-height:64px;min-width:128px;padding:4px 12px;border-radius:12px}
+.ckhobbstile .tv{font-size:1.9rem}
+.ckcheck{width:64px;min-height:64px;border-radius:12px;border:3px solid #ffffff;background:#ff5a1f;color:#ffffff;font-size:2rem;font-weight:900;line-height:1;touch-action:manipulation}
+.ckcheck:active{transform:translateY(2px);background:#e04a12}
+#postflightCard .hobbsnote{margin:0 2px}
+
+.opsalttile{width:100%;min-height:84px;margin-top:10px;flex-direction:row;gap:14px}
+.opsalttile .tv{font-size:2rem}
+
+.ckdrawer{padding:0}
+.ckdrawer>summary{list-style:none;cursor:pointer;min-height:56px;display:flex;align-items:center;justify-content:space-between;padding:12px 16px;font-size:1.05rem;font-weight:800;color:#ffffff;letter-spacing:.03em}
+.ckdrawer>summary::-webkit-details-marker{display:none}
+.ckdrawer[open]>summary .ckcaret{transform:rotate(180deg);display:inline-block}
+.ckdrawer[open]{padding-bottom:14px}
+.ckdrawer[open]>*:not(summary){margin-left:14px;margin-right:14px}
+.ckdonelist{display:flex;flex-direction:column;gap:6px}
+.ckgroup{margin-top:6px;font-size:.82rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:#ff7a45}
+.cknone{margin:2px 0;color:#dbe3ee;font-weight:700;font-size:.9rem}
+.ckdonerow{display:flex;align-items:center;gap:10px;min-height:52px;padding:4px 10px 4px 4px;border-radius:12px;border:2px solid #8fa3bf;background:#060c18;color:#ffffff}
+.ckdonebox{flex:none;width:44px;height:44px;border-radius:10px;border:3px solid #22c55e;background:#052e16;color:#22c55e;font-size:1.5rem;font-weight:900;touch-action:manipulation}
+.ckdonelabel{flex:1;font-size:1.05rem;font-weight:800;color:#ffffff}
+.ckhobbsval{color:#ff7a45;font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin-left:4px}
+.cktime{font-weight:800;color:#ffffff;font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.ckedit{min-height:42px;padding:4px 12px;font-size:.9rem}
+.ckreset{display:block;margin-top:12px;min-height:48px;width:calc(100% - 28px)}

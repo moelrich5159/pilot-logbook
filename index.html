@@ -243,7 +243,54 @@
   <section class="view" id="view-fuel" aria-labelledby="fuelTitle">
     <div class="viewhead"><h2 id="fuelTitle">Flight Ops</h2><span class="offlinepill">OFFLINE OK</span></div>
 
-    <!-- 1. Instant Fuel Check -->
+    <!-- TOP: Compact Aircraft & Tail strip -->
+    <div class="card opsstrip" id="opsAircraftCard">
+      <div class="opsstriprow">
+        <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
+        <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
+        <div class="ftpills hidden" id="opsFtPill" aria-live="polite"><span class="l">Flight Time</span><strong id="opsFlightTime">&mdash;</strong><span class="u">hrs</span></div>
+      </div>
+      <div class="hidden" id="opsCustomTypeRow">
+        <div class="inline">
+          <input type="text" id="opsCustomTypeInput" placeholder="New aircraft type">
+          <button type="button" class="btn small" id="opsAddCustomTypeBtn">Add</button>
+        </div>
+      </div>
+      <div class="hidden" id="opsNewTailRow">
+        <div class="inline">
+          <input type="text" id="opsNewTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
+          <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
+        </div>
+      </div>
+      <input type="hidden" id="opsHobbsStart">
+      <input type="hidden" id="opsHobbsEnd">
+    </div>
+
+    <!-- PHASE 1: PRE-FLIGHT (disappearing checklist) -->
+    <div class="card phasecard" id="preflightCard">
+      <div class="phasehead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 7</span></div>
+      <div class="cklist" id="preList">
+        <div class="ckrow" data-ck="logbook" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Logbook</span></div>
+        <div class="ckrow" data-ck="preflight" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Preflight</span></div>
+        <div class="ckrow" data-ck="safety" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Safety Brief</span></div>
+        <div class="ckrow" data-ck="risk" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Risk Assessment</span></div>
+        <div class="ckrow ckhobbs" data-ck="startHobbs">
+          <span class="cklabel">Starting Hobbs</span>
+          <button type="button" class="fueltile ckhobstile" id="opsHobbsStartTile" data-kp="hobbsStart" aria-label="Start Hobbs">
+            <span class="tv" id="opsHobbsStartDisp">&mdash;</span>
+            <span class="tu">tap to edit</span>
+          </button>
+          <button type="button" class="ckcheck" data-ckbtn="startHobbs" aria-label="Confirm Starting Hobbs">&#10003;</button>
+        </div>
+        <div class="ckrow" data-ck="runup" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Run-Up</span></div>
+        <div class="ckrow" data-ck="following" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Flight Following</span></div>
+      </div>
+    </div>
+
+    <!-- PHASE 2: IN-FLIGHT -->
+    <div class="phasebanner" id="inflightBanner">Phase 2 &middot; In-Flight</div>
+
+    <!-- Instant Fuel Check -->
     <div class="card fuelcard" id="fuelCheckCard">
       <div class="fuelhead">
         <h3 class="cardtitle">Instant Fuel Check</h3>
@@ -288,9 +335,15 @@
         <button type="button" class="btn refuelbtn" id="fbRefuelBtn">Refuel / Reset</button>
         <button type="button" class="reservepill" id="fbReservePill" data-kp="reserve" aria-label="Reserve (lbs)">Reserve <strong id="fbReserveDisp">400</strong> lbs</button>
       </div>
+      <button type="button" class="fueltile alttile opsalttile" id="fbAltTile" data-kp="alt" aria-label="Altitude (ft)">
+        <span class="tl">Altitude</span>
+        <span class="tv" id="fbAltDisp">&mdash;</span>
+        <span class="tu">ft &middot; tap to set</span>
+      </button>
+      <input type="hidden" id="fbAlt">
     </div>
 
-    <!-- 2. Active Fire Sortie -->
+    <!-- Active Fire Sortie -->
     <div class="card" id="dipCard">
       <h3 class="cardtitle">Active Fire Sortie</h3>
       <label class="field"><span>Fire Name</span><input type="text" id="dipFire" placeholder="e.g. Phelan Fire"></label>
@@ -320,48 +373,27 @@
       </div>
     </div>
 
-    <!-- 3. Aircraft, Hobbs & Altitude -->
-    <div class="card" id="opsAircraftCard">
-      <h3 class="cardtitle">Aircraft, Hobbs &amp; Altitude</h3>
-      <div class="grid2">
-        <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
-        <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
-      </div>
-      <div class="hidden" id="opsCustomTypeRow">
-        <div class="inline">
-          <input type="text" id="opsCustomTypeInput" placeholder="New aircraft type">
-          <button type="button" class="btn small" id="opsAddCustomTypeBtn">Add</button>
+    <!-- PHASE 3: POST-FLIGHT & CLOSEOUT (disappearing checklist) -->
+    <div class="card phasecard" id="postflightCard">
+      <div class="phasehead"><h3 class="cardtitle">Phase 3 &middot; Post-Flight &amp; Closeout</h3><span class="phasecount" id="postCount">0 / 5</span></div>
+      <div class="cklist" id="postList">
+        <div class="ckrow" data-ck="shutdown" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Shutdown</span></div>
+        <div class="ckrow" data-ck="postflight" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Post-Flight</span></div>
+        <div class="ckrow ckhobbs" data-ck="endHobbs">
+          <span class="cklabel">Ending Hobbs</span>
+          <button type="button" class="fueltile ckhobstile" id="opsHobbsEndTile" data-kp="hobbsEnd" aria-label="End Hobbs">
+            <span class="tv" id="opsHobbsEndDisp">&mdash;</span>
+            <span class="tu" id="opsEndHobbsSub">tap to enter</span>
+          </button>
+          <button type="button" class="ckcheck" data-ckbtn="endHobbs" aria-label="Confirm Ending Hobbs">&#10003;</button>
         </div>
+        <p class="muted small hobbsnote hidden" id="opsHobbsNote"></p>
+        <div class="ckrow" data-ck="aclog" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">A/C Logbook Entry</span></div>
+        <div class="ckrow" data-ck="closeout" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Flight Closeout</span></div>
       </div>
-      <div class="hidden" id="opsNewTailRow">
-        <div class="inline">
-          <input type="text" id="opsNewTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
-          <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
-        </div>
-      </div>
-      <div class="hobstiles">
-        <button type="button" class="fueltile" id="opsHobbsStartTile" data-kp="hobbsStart" aria-label="Start Hobbs">
-          <span class="tl">Start Hobbs</span>
-          <span class="tv" id="opsHobbsStartDisp">&mdash;</span>
-        </button>
-        <button type="button" class="fueltile" id="opsHobbsEndTile" data-kp="hobbsEnd" aria-label="End Hobbs">
-          <span class="tl">End Hobbs</span>
-          <span class="tv" id="opsHobbsEndDisp">&mdash;</span>
-        </button>
-        <div class="hobbsflight"><div class="l">Flight Time</div><div class="v" id="opsFlightTime">&mdash;</div><div class="u">hrs</div></div>
-        <button type="button" class="fueltile alttile" id="fbAltTile" data-kp="alt" aria-label="Altitude (ft)">
-          <span class="tl">Altitude</span>
-          <span class="tv" id="fbAltDisp">&mdash;</span>
-          <span class="tu">ft</span>
-        </button>
-      </div>
-      <input type="hidden" id="opsHobbsStart">
-      <input type="hidden" id="opsHobbsEnd">
-      <input type="hidden" id="fbAlt">
-      <p class="muted small hobbsnote" id="opsHobbsNote"></p>
     </div>
 
-    <!-- 4. Log Flight -->
+    <!-- Log This Flight -->
     <div class="card" id="opsLogCard">
       <h3 class="cardtitle">Log This Flight</h3>
       <div class="opspreview" id="opsPreview" aria-live="polite"></div>
@@ -372,6 +404,13 @@
         <button type="button" class="btn hidden" id="dipSendBtn" aria-hidden="true" tabindex="-1">Edit in Log Flight</button>
       </div>
     </div>
+
+    <!-- VERY BOTTOM: Completed Checklist reference drawer -->
+    <details class="card ckdrawer" id="ckDrawer">
+      <summary id="ckSummary">Completed Checklist (0 / 12) &#9662;</summary>
+      <div id="ckDoneList" class="ckdonelist"></div>
+      <button type="button" class="btn ckreset" id="ckResetBtn">Reset Checklist</button>
+    </details>
   </section>
 
   <!-- ======================= TAB 4: BACKUP & SYNC ======================= -->

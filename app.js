@@ -1698,6 +1698,7 @@
       var he = $('opsHobbsEnd');
       he.value = v === '' ? '' : hobbsStr(hobbsVal(v));
       he.dispatchEvent(new Event('input'));
+      if (typeof onEndHobbsSet === 'function') onEndHobbsSet();
     } else if (field === 'alt') {
       var al = $('fbAlt');
       al.value = v === '' ? '' : String(Math.round(parseFloat(v)));
@@ -1953,15 +1954,25 @@
     var note = $('opsHobbsNote');
     var tail = opsTail();
     $('opsFlightTime').textContent = (d !== null && d >= 0) ? fmt(d) : '—';
+    // Compact top-strip pill: only once both Start & End Hobbs are entered.
+    var pill = $('opsFtPill');
+    if (pill) {
+      pill.classList.toggle('hidden', d === null);
+      pill.classList.toggle('warn', d !== null && d < 0);
+      if (d !== null && d < 0) $('opsFlightTime').textContent = 'End < Start';
+    }
+    var sub = $('opsEndHobbsSub');
+    if (sub) sub.textContent = (d !== null && d >= 0) ? '= ' + fmt(d) + ' hrs' : 'tap to enter';
     note.classList.remove('warn');
     if (d !== null && d < 0) {
       note.textContent = 'End Hobbs is less than Start Hobbs. Check the readings.';
       note.classList.add('warn');
-    } else if ($('opsHobbsStart').value === '') {
-      note.textContent = (tail ? 'First time with ' + tail + ': ' : 'Pick a tail, then ') + 'enter its baseline Start Hobbs. After each logged flight, Start Hobbs rolls forward to the Ending Hobbs.';
+      note.classList.remove('hidden');
     } else {
-      note.textContent = 'Start Hobbs ' + hobbsStr(hobbsVal($('opsHobbsStart').value)) + (tail ? ' for ' + tail : '') + '. Edit it if someone else flew the ship. After logging, it rolls forward to the Ending Hobbs.';
+      note.textContent = '';
+      note.classList.add('hidden');
     }
+    if (typeof renderChecklist === 'function') renderChecklist();
     if ($('opsLogWarn')) $('opsLogWarn').classList.add('hidden');
     renderOpsPreview();
   }
@@ -2086,6 +2097,7 @@
     loadOpsStartHobbs();
     renderDip();
     renderOpsPreview();
+    if (typeof resetChecklist === 'function') resetChecklist();
   }
   function logOpsFlight() {
     var warn = $('opsLogWarn');
@@ -2225,6 +2237,145 @@
     renderOpsPreview();
   }
 
+
+  // ======================= Flight Ops phase-flow checklist (v15) =======================
+  // hlog.opsChecklist.v1 = { done: { logbook: { at: <epoch ms>, t: 'HH:MM' }, ... } }
+  var CK_LS = 'hlog.opsChecklist.v1';
+  var CK_ITEMS = [
+    { id: 'logbook', label: 'Logbook', phase: 'pre' },
+    { id: 'preflight', label: 'Preflight', phase: 'pre' },
+    { id: 'safety', label: 'Safety Brief', phase: 'pre' },
+    { id: 'risk', label: 'Risk Assessment', phase: 'pre' },
+    { id: 'startHobbs', label: 'Starting Hobbs', phase: 'pre', hobbs: 'opsHobbsStart' },
+    { id: 'runup', label: 'Run-Up', phase: 'pre' },
+    { id: 'following', label: 'Flight Following', phase: 'pre' },
+    { id: 'shutdown', label: 'Shutdown', phase: 'post' },
+    { id: 'postflight', label: 'Post-Flight', phase: 'post' },
+    { id: 'endHobbs', label: 'Ending Hobbs', phase: 'post', hobbs: 'opsHobbsEnd' },
+    { id: 'aclog', label: 'A/C Logbook Entry', phase: 'post' },
+    { id: 'closeout', label: 'Flight Closeout', phase: 'post' }
+  ];
+  function ckItem(id) { for (var i = 0; i < CK_ITEMS.length; i++) if (CK_ITEMS[i].id === id) return CK_ITEMS[i]; return null; }
+  function ckState() {
+    var c = load(CK_LS, null) || {};
+    var done = c.done && typeof c.done === 'object' ? c.done : {};
+    var out = {};
+    CK_ITEMS.forEach(function (it) { if (done[it.id]) out[it.id] = done[it.id]; });
+    return { done: out };
+  }
+  function ckSave(c) { save(CK_LS, c); }
+  function ckHHMM(d) { d = d || new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function ckDoneCount(c, phase) {
+    return CK_ITEMS.filter(function (it) { return (!phase || it.phase === phase) && c.done[it.id]; }).length;
+  }
+  function checkItem(id) {
+    var it = ckItem(id);
+    if (!it || !$('preflightCard')) return;
+    if (it.hobbs && $(it.hobbs).value === '') {
+      // Nothing to confirm yet: open the cockpit keypad so the Hobbs can be entered.
+      toast(it.id === 'startHobbs' ? 'Enter Starting Hobbs first' : 'Enter Ending Hobbs first');
+      openKeypad(it.id === 'startHobbs' ? 'hobbsStart' : 'hobbsEnd');
+      return;
+    }
+    if (it.id === 'endHobbs') {
+      var d = opsFlightTime();
+      if (d !== null && d < 0) { toast('End Hobbs is less than Start Hobbs'); return; }
+    }
+    var c = ckState();
+    if (c.done[id]) return;
+    var now = new Date();
+    c.done[id] = { at: now.getTime(), t: ckHHMM(now) };
+    if (it.hobbs) c.done[id].hobbs = hobbsStr(hobbsVal($(it.hobbs).value));
+    ckSave(c);
+    renderChecklist();
+    if (navigator.vibrate) { try { navigator.vibrate(20); } catch (e) {} }
+  }
+  function uncheckItem(id) {
+    var c = ckState();
+    if (!c.done[id]) return;
+    delete c.done[id];
+    ckSave(c);
+    renderChecklist();
+    var row = document.querySelector('#view-fuel .ckrow[data-ck="' + id + '"]');
+    if (row && row.scrollIntoView) { try { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
+  }
+  function resetChecklist() {
+    if (!$('preflightCard')) return;
+    ckSave({ done: {} });
+    renderChecklist();
+  }
+  // Ending Hobbs entered on the keypad: auto-check it once it is a valid reading.
+  function onEndHobbsSet() {
+    if ($('opsHobbsEnd').value === '') return;
+    var d = opsFlightTime();
+    if (d !== null && d < 0) return;
+    var c = ckState();
+    if (c.done.endHobbs) return;
+    checkItem('endHobbs');
+  }
+  function renderChecklist() {
+    if (!$('preflightCard')) return;
+    var c = ckState();
+    CK_ITEMS.forEach(function (it) {
+      var row = document.querySelector('#view-fuel .ckrow[data-ck="' + it.id + '"]');
+      if (row) row.classList.toggle('hidden', !!c.done[it.id]);
+    });
+    var pre = ckDoneCount(c, 'pre'), post = ckDoneCount(c, 'post'), all = pre + post;
+    $('preflightCard').classList.toggle('hidden', pre === 7);
+    $('postflightCard').classList.toggle('hidden', post === 5);
+    $('preCount').textContent = pre + ' / 7';
+    $('postCount').textContent = post + ' / 5';
+    $('ckSummary').innerHTML = 'Completed Checklist (' + all + ' / 12) <span class="ckcaret">&#9662;</span>';
+    // Keep stored Hobbs snapshot current if he edits a Hobbs after confirming it.
+    var changed = false;
+    CK_ITEMS.forEach(function (it) {
+      if (it.hobbs && c.done[it.id]) {
+        var v = $(it.hobbs).value === '' ? '' : hobbsStr(hobbsVal($(it.hobbs).value));
+        if (c.done[it.id].hobbs !== v) { c.done[it.id].hobbs = v; changed = true; }
+      }
+    });
+    if (changed) ckSave(c);
+    var html = '';
+    [['pre', 'Pre-Flight'], ['post', 'Post-Flight &amp; Closeout']].forEach(function (ph) {
+      var items = CK_ITEMS.filter(function (it) { return it.phase === ph[0] && c.done[it.id]; });
+      html += '<div class="ckgroup">' + ph[1] + '</div>';
+      if (!items.length) { html += '<p class="cknone">Nothing checked yet.</p>'; return; }
+      items.forEach(function (it) {
+        var rec = c.done[it.id];
+        html += '<div class="ckdonerow" data-ckdone="' + it.id + '">' +
+          '<button type="button" class="ckdonebox" data-uncheck="' + it.id + '" aria-label="Uncheck ' + esc(it.label) + '">&#10003;</button>' +
+          '<span class="ckdonelabel">' + esc(it.label) +
+          (it.hobbs ? ' <strong class="ckhobbsval">' + (rec.hobbs ? esc(rec.hobbs) : '&mdash;') + '</strong>' : '') + '</span>' +
+          (it.hobbs ? '<button type="button" class="btn ckedit" data-kp="' + (it.id === 'startHobbs' ? 'hobbsStart' : 'hobbsEnd') + '">Edit</button>' : '') +
+          '<span class="cktime">' + esc(rec.t || '') + '</span>' +
+          '</div>';
+      });
+    });
+    $('ckDoneList').innerHTML = html;
+  }
+  function initChecklist() {
+    if (!$('preflightCard')) return;
+    Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckrow[data-ck]'), function (row) {
+      if (row.classList.contains('ckhobbs')) return;
+      row.addEventListener('click', function () { checkItem(row.dataset.ck); });
+      row.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); checkItem(row.dataset.ck); } });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckcheck[data-ckbtn]'), function (b) {
+      b.addEventListener('click', function (ev) { ev.preventDefault(); checkItem(b.dataset.ckbtn); });
+    });
+    $('ckDoneList').addEventListener('click', function (ev) {
+      var u = ev.target.closest('[data-uncheck]');
+      if (u) { uncheckItem(u.dataset.uncheck); return; }
+      var ed = ev.target.closest('[data-kp]');
+      if (ed) { ev.preventDefault(); openKeypad(ed.dataset.kp); }
+    });
+    $('ckResetBtn').addEventListener('click', function () {
+      if (ckDoneCount(ckState()) && !confirm('Reset the flight checklist? Hobbs, fuel and dip counts stay as they are.')) return;
+      resetChecklist();
+    });
+    renderChecklist();
+  }
+
   // ---------------- theme ----------------
   function applyTheme(theme) {
     document.body.classList.toggle('dark', theme !== 'light');
@@ -2255,6 +2406,7 @@
     initDip();
     initOps();
     initKeypad();
+    initChecklist();
     $('cancelEditBtn').addEventListener('click', function () { resetForm(); showView('history'); });
     $('fType').addEventListener('change', function () {
       $('customTypeRow').classList.toggle('hidden', this.value !== '__custom');
