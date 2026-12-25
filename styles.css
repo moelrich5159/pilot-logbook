@@ -627,3 +627,25 @@ body.dark .btn.gpsbigcopy.copied,.btn.gpsbigcopy.copied{background:#22c55e;color
 .gps3row{grid-template-columns:auto 1fr}
 .gpsreadback .gpsval{font-size:1.5rem;text-align:center}
 @media (max-width:360px){.giantline{font-size:31px}.giantline.ff{font-size:30px}}
+
+/* ===== Demo Mode (?demo=1) — v24 ===== */
+.demobanner{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:repeating-linear-gradient(135deg,#ffd400 0 18px,#1a1a1a 18px 36px);padding:calc(6px + env(safe-area-inset-top)) 10px 6px;border-bottom:3px solid #000}
+.demobannertext{background:#ffd400;color:#000;font-weight:900;font-size:16px;letter-spacing:.06em;padding:6px 10px;border-radius:8px;border:2px solid #000}
+.demobannerbtns{display:flex;gap:6px}
+.demobtn{display:inline-flex;align-items:center;justify-content:center;background:#000;color:#ffd400;border:2px solid #ffd400;border-radius:8px;padding:6px 10px;font-weight:800;font-size:13px;text-decoration:none;min-height:36px;cursor:pointer}
+.demomode header.top{padding-top:8px}
+.demotimer{border:3px solid #ffd400!important;background:#111!important;color:#fff}
+body .demotimer .cardtitle,body:not(.dark) .demotimer .cardtitle{color:#ffd400}
+.demoquick{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:8px 0}
+.demoq{min-height:48px;padding:8px 2px;font-size:17px;font-weight:900}
+.demoqmain{background:#ffd400;color:#000;border-color:#ffd400}
+.demoadd{border-style:dashed}
+.democustom{display:flex;align-items:center;gap:8px;margin:6px 0}
+.democustom input{flex:1;min-width:0;min-height:46px;font-size:20px;font-weight:800;text-align:center;border-radius:10px;border:2px solid var(--line);background:var(--input);color:var(--text)}
+.democustom .btn{min-width:84px}
+.democustomlbl{font-weight:800;font-size:13px;opacity:.95;white-space:nowrap;color:#fff}
+.demostatus{margin-top:8px;font-weight:800;font-size:15px;color:#ffd400}
+@media (max-width:380px){.demoquick{grid-template-columns:repeat(3,1fr)}}
+body .demotimer .btn{background:#060c18;color:#fff;border-color:#8fa3bf}
+body .demotimer .demoqmain{background:#ffd400;color:#000;border-color:#ffd400}
+body .demotimer input{background:#060c18;color:#fff;border-color:#8fa3bf}

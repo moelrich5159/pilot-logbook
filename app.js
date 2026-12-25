@@ -5,6 +5,14 @@
 (function () {
   'use strict';
 
+  // ======================= Demo Mode (?demo=1) — v24 =======================
+  // Sandboxed practice copy: every localStorage key is prefixed with 'demo.' so the real logbook,
+  // Hobbs, tails, fires, dip sites and Google sync settings are never read or written.
+  const IS_DEMO = new URLSearchParams(location.search).get('demo') === '1';
+  var DEMO_PREFIX = 'demo.';
+  function lsKey(key) { return IS_DEMO ? DEMO_PREFIX + key : key; }
+  var DEMO_SYNC_MSG = 'Demo mode \u2014 Google sync disabled';
+
   var LS = {
     entries: 'hlog.entries.v1',
     deleted: 'hlog.deleted.v1',
@@ -43,10 +51,10 @@
   // ---------------- utils ----------------
   function $(id) { return document.getElementById(id); }
   function load(key, fallback) {
-    try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
+    try { var v = localStorage.getItem(lsKey(key)); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
   }
   function save(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+    try { localStorage.setItem(lsKey(key), JSON.stringify(val)); return true; }
     catch (e) { toast('Could not save on this device: ' + e.message); return false; }
   }
   function num(v) {
@@ -175,7 +183,7 @@
       return (a.updatedAt || '') < (b.updatedAt || '') ? -1 : 1;
     });
   }
-  function syncConfigured() { return !!(state.settings.scriptUrl && state.settings.token); }
+  function syncConfigured() { if (IS_DEMO) return false; return !!(state.settings.scriptUrl && state.settings.token); }
   function entryStatus(e) {
     if (!e.dirty && e.syncedAt) return 'synced';
     if (syncConfigured()) return 'pending';
@@ -1040,6 +1048,7 @@
     });
   }
   function testConnection() {
+    if (IS_DEMO) { syncStatus(DEMO_SYNC_MSG, 'err'); toast(DEMO_SYNC_MSG); return; }
     readSettingsForm(); persistSettings();
     if (!state.settings.scriptUrl || !state.settings.token) { syncStatus('Enter the Apps Script Web App URL and passphrase first.', 'err'); return; }
     syncStatus('Testing connection…');
@@ -1054,6 +1063,7 @@
       .catch(function (err) { syncStatus('Connection failed: ' + err.message, 'err'); });
   }
   function syncPending(silent) {
+    if (IS_DEMO) { if (!silent) { syncStatus(DEMO_SYNC_MSG, 'err'); toast(DEMO_SYNC_MSG); } return Promise.resolve(); }
     if (state.syncing) return Promise.resolve();
     if (!silent) { readSettingsForm(); persistSettings(); }
     if (!syncConfigured()) { if (!silent) syncStatus('Enter the Apps Script Web App URL and passphrase first.', 'err'); return Promise.resolve(); }
@@ -1095,6 +1105,7 @@
       .then(function () { state.syncing = false; });
   }
   function pullFromSheet() {
+    if (IS_DEMO) { syncStatus(DEMO_SYNC_MSG, 'err'); toast(DEMO_SYNC_MSG); return; }
     readSettingsForm(); persistSettings();
     if (!syncConfigured()) { syncStatus('Enter the Apps Script Web App URL and passphrase first.', 'err'); return; }
     if (!confirm('Pull all flights from your Google Sheet? Entries already on this device are updated from the sheet unless they have unsynced edits.')) return;
@@ -2788,6 +2799,72 @@
     });
     migrateExternalLoadBaseline();
     autoLoadSeedIfEmpty().then(function () { migrateExternalLoadBaseline(); if (state.view === 'totals') renderTotals(); });
+    if (IS_DEMO) initDemo();
+  }
+
+  // ======================= Demo Mode UI & flight-time fast-forward (v24) =======================
+  var DEMO_FIRES = ['Phelan Fire', 'Dragon Bravo', 'Little Giant Fire'];
+  var DEMO_SITES = ['Lake Powell Dip', 'Pine Creek Pond', 'North Reservoir'];
+  function demoClearKeys() {
+    var kill = [];
+    for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(DEMO_PREFIX) === 0) kill.push(k); }
+    kill.forEach(function (k) { localStorage.removeItem(k); });
+  }
+  function demoSetElapsed(minutes) {
+    var m = parseFloat(String(minutes).replace(',', '.'));
+    if (!isFinite(m) || m < 0 || m > 24 * 60) { toast('Enter elapsed minutes (0\u20131440)'); return; }
+    var f = fuelState();
+    var now = Date.now();
+    if (f.start === '') f.start = '2000';
+    f.startTime = now - Math.round(m * 60000);
+    // If a Current Fuel check already exists, re-stamp it to "now" so the burn interval equals the simulated elapsed time.
+    if (f.checkTime && f.current !== '') f.checkTime = now;
+    saveFuel(f);
+    renderFuel();
+    renderDemoStatus();
+    toast('Demo elapsed set to ' + (Math.round(m * 10) / 10) + ' min');
+  }
+  function renderDemoStatus() {
+    var el = $('demoElapsedStatus');
+    if (!el) return;
+    var f = fuelState();
+    if (!f.startTime) { el.textContent = 'Simulated elapsed since Start Fuel: not started \u2014 tap a time (Start Fuel seeds to 2,000 lbs)'; return; }
+    var mins = elapsedMs(f) / 60000;
+    el.textContent = 'Simulated elapsed since Start Fuel: ' + Math.round(mins) + ' min';
+  }
+  function initDemo() {
+    document.body.classList.add('demomode');
+    if ($('demoBanner')) $('demoBanner').classList.remove('hidden');
+    if ($('demoTimerCard')) $('demoTimerCard').classList.remove('hidden');
+    if (!pickList('fire').length) save(PICKS.fire.ls, DEMO_FIRES.slice());
+    if (!pickList('site').length) save(PICKS.site.ls, DEMO_SITES.slice());
+    renderPicks();
+    showView('fuel');
+    var card = $('demoTimerCard');
+    if (card) {
+      card.addEventListener('click', function (ev) {
+        var b = ev.target.closest ? ev.target.closest('[data-demo-min],[data-demo-add]') : null;
+        if (!b) return;
+        if (b.hasAttribute('data-demo-min')) demoSetElapsed(b.getAttribute('data-demo-min'));
+        else {
+          var f = fuelState();
+          var cur = f.startTime ? Math.round(elapsedMs(f) / 60000) : 0;
+          demoSetElapsed(cur + (+b.getAttribute('data-demo-add') || 0));
+        }
+      });
+    }
+    if ($('demoApplyBtn')) $('demoApplyBtn').addEventListener('click', function () {
+      var v = $('demoMinInput').value;
+      if (v === '') { toast('Enter minutes first'); return; }
+      demoSetElapsed(v);
+    });
+    if ($('demoMinInput')) $('demoMinInput').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('demoApplyBtn').click(); } });
+    if ($('demoResetBtn')) $('demoResetBtn').addEventListener('click', function () {
+      demoClearKeys();
+      location.replace('./?demo=1');
+    });
+    renderDemoStatus();
+    setInterval(renderDemoStatus, 1000);
   }
 
   // ======================= GPS Coordinate Converter (v17, 100% offline) =======================

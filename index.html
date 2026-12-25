@@ -16,6 +16,13 @@
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body class="dark">
+<div class="demobanner hidden" id="demoBanner" role="status">
+  <span class="demobannertext">DEMO MODE &middot; PRACTICE ONLY</span>
+  <span class="demobannerbtns">
+    <button type="button" class="demobtn" id="demoResetBtn">Reset Demo</button>
+    <a class="demobtn" id="demoExitBtn" href="./">Exit Demo</a>
+  </span>
+</div>
 <header class="top">
   <div class="toprow">
     <img src="./icon-192.png?v=2" alt="" class="logo" width="40" height="40">
@@ -242,6 +249,23 @@
   <!-- ======================= TAB: FLIGHT OPS ======================= -->
   <section class="view" id="view-fuel" aria-labelledby="fuelTitle">
     <div class="viewhead"><h2 id="fuelTitle">Flight Ops</h2><span class="offlinepill">OFFLINE OK</span></div>
+    <div class="card demotimer hidden" id="demoTimerCard">
+      <h3 class="cardtitle">Demo Elapsed Flight Time</h3>
+      <div class="demoquick">
+        <button type="button" class="btn demoq" data-demo-min="15">15m</button>
+        <button type="button" class="btn demoq" data-demo-min="30">30m</button>
+        <button type="button" class="btn demoq demoqmain" data-demo-min="39">39m</button>
+        <button type="button" class="btn demoq" data-demo-min="45">45m</button>
+        <button type="button" class="btn demoq" data-demo-min="60">60m</button>
+        <button type="button" class="btn demoq demoadd" data-demo-add="10">+10m</button>
+      </div>
+      <div class="democustom">
+        <label class="democustomlbl" for="demoMinInput">Set Min</label>
+        <input type="number" inputmode="decimal" min="0" max="1440" step="1" id="demoMinInput" placeholder="e.g. 39" aria-label="Custom elapsed minutes">
+        <button type="button" class="btn" id="demoApplyBtn">Apply</button>
+      </div>
+      <div class="demostatus" id="demoElapsedStatus">Simulated elapsed since Start Fuel: not started</div>
+    </div>
     <button type="button" class="btn gpsconvopen" id="gpsConvertBtn">&#8853; GPS Convert <span>Garmin &amp; ForeFlight formats</span></button>
 
     <!-- PHASE 1: PRE-FLIGHT (disappearing checklist) -->
