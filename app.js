@@ -482,8 +482,10 @@
       overwater: 0, longLine: 0, mountain: 0, externalLoad: 0, hoist: 0, fire: 0, alaska: 0, combat: 0, combatHrs: 0, flights: list.length,
       rotor: 0, fixedWing: 0, rotorFlights: 0, fwFlights: 0 };
     list.forEach(function (e) {
-      t.total += e.totalHrs; t.pic += e.pic; t.sic += e.sic; t.xc += e.xc; t.night += e.night; t.nvg += e.nvg;
-      t.actualInst += e.actualInst; t.simInst += e.simInst; t.mtp += e.mtp; t.dayLdg += e.dayLdg; t.nightLdg += e.nightLdg;
+      // Fixed Wing (C172 discovery flight) is tracked only under Fixed Wing; never in Total Time, PIC, or landings.
+      if (!isFW(e)) { t.total += e.totalHrs; t.pic += e.pic; t.dayLdg += e.dayLdg; t.nightLdg += e.nightLdg; }
+      t.sic += e.sic; t.xc += e.xc; t.night += e.night; t.nvg += e.nvg;
+      t.actualInst += e.actualInst; t.simInst += e.simInst; t.mtp += e.mtp;
       t.overwaterHrs += e.overwaterHrs; t.longLineHrs += e.longLineHrs; t.mountainHrs += e.mountainHrs; t.externalLoadHrs += e.externalLoadHrs;
       if (e.overwater) t.overwater++; if (e.longLine) t.longLine++; if (e.mountain) t.mountain++; if (e.externalLoad) t.externalLoad++;
       if (isFW(e)) { t.fixedWing += e.totalHrs; t.fwFlights++; } else { t.rotor += e.totalHrs; t.rotorFlights++; }
@@ -510,6 +512,7 @@
     var start = shiftISO(end, -days);
     var list = state.entries.filter(function (e) { return e.date && e.date >= start && e.date <= end; });
     var t = computeTotals(list);
+    t.list = list;
     t.start = start;
     t.end = end;
     t.days = days;
@@ -540,19 +543,24 @@
       ['Last 90 Days', w90],
       ['Annual (365 Days)', w365]
     ];
+    function typeHrs(t, names) {
+      return t.list.filter(function (e) { return !isFW(e) && names.indexOf(e.aircraftType) >= 0; })
+        .reduce(function (a, e) { return a + e.totalHrs; }, 0);
+    }
+    // Sliding windows show active metrics only. Combat, Night, NVG, MTP, and Instrument stay on the career totals above.
     var rows = [
       ['Window', function (t) { return t.start + ' to ' + t.end; }],
       ['Total', function (t) { return fmt(t.total); }],
       ['PIC', function (t) { return fmt(t.pic); }],
-      ['Night', function (t) { return fmt(t.night); }],
-      ['NVG', function (t) { return fmt(t.nvg); }],
-      ['Instrument', function (t) { return fmt(t.instrument); }],
-      ['MTP', function (t) { return fmt(t.mtp); }],
+      ['S-70 / UH-60', function (t) { return fmt(typeHrs(t, ['S-70', 'UH-60'])); }],
+      ['Bell 206', function (t) { return fmt(typeHrs(t, ['Bell 206'])); }],
+      ['Bell 205', function (t) { return fmt(typeHrs(t, ['Bell 205'])); }],
       ['XC', function (t) { return fmt(t.xc); }],
       ['Mountain', function (t) { return fmt(t.mountainHrs); }],
-      ['Combat', function (t) { return fmt(t.combatHrs); }],
-      ['Landings', function (t) { return String(t.landings); }],
-      ['Flights', function (t) { return String(t.flights); }]
+      ['Overwater', function (t) { return fmt(t.overwaterHrs); }],
+      ['Long Line / Vert Ref', function (t) { return fmt(t.longLineHrs); }],
+      ['Day Landings', function (t) { return String(t.dayLdg); }],
+      ['Flights', function (t) { return String(t.rotorFlights); }]
     ];
     var html = '';
     cols.forEach(function (c) {
@@ -584,7 +592,8 @@
     var rows = typeBreakdown();
     var html = '<thead><tr><th>Type</th><th>Total</th><th>PIC</th><th>SIC</th><th>XC</th><th>NVG</th><th>Mtn</th><th>LL</th><th>O/W</th><th>Flts</th></tr></thead><tbody>';
     rows.forEach(function (r) {
-      html += '<tr><td>' + esc(r.type) + '</td><td>' + fmt(r.total) + '</td><td>' + fmt(r.pic) + '</td><td>' + fmt(r.sic) + '</td><td>' + fmt(r.xc) + '</td><td>' + fmt(r.nvg) + '</td><td>' + fmt(r.mountainHrs) + '</td><td>' + fmt(r.longLineHrs) + '</td><td>' + fmt(r.overwaterHrs) + '</td><td>' + r.flights + '</td></tr>';
+      var rowTotal = (r.fwFlights && !r.rotorFlights) ? r.fixedWing : r.total; // show Fixed Wing hours on its own type row
+      html += '<tr><td>' + esc(r.type) + '</td><td>' + fmt(rowTotal) + '</td><td>' + fmt(r.pic) + '</td><td>' + fmt(r.sic) + '</td><td>' + fmt(r.xc) + '</td><td>' + fmt(r.nvg) + '</td><td>' + fmt(r.mountainHrs) + '</td><td>' + fmt(r.longLineHrs) + '</td><td>' + fmt(r.overwaterHrs) + '</td><td>' + r.flights + '</td></tr>';
     });
     html += '<tr class="total"><td>Total</td><td>' + fmt(t.total) + '</td><td>' + fmt(t.pic) + '</td><td>' + fmt(t.sic) + '</td><td>' + fmt(t.xc) + '</td><td>' + fmt(t.nvg) + '</td><td>' + fmt(t.mountainHrs) + '</td><td>' + fmt(t.longLineHrs) + '</td><td>' + fmt(t.overwaterHrs) + '</td><td>' + t.flights + '</td></tr></tbody>';
     $('typeTable').innerHTML = html;
@@ -1004,7 +1013,9 @@
       var e = have[raw.id];
       if (!e) return false;
       var want = normalizeEntry(raw);
-      return Math.abs((e.totalHrs || 0) - want.totalHrs) < 0.05 && Math.abs((e.pic || 0) - want.pic) < 0.05 && Math.abs((e.mtp || 0) - want.mtp) < 0.05;
+      return Math.abs((e.totalHrs || 0) - want.totalHrs) < 0.05 && Math.abs((e.pic || 0) - want.pic) < 0.05 && Math.abs((e.mtp || 0) - want.mtp) < 0.05 &&
+        Math.abs((e.sic || 0) - want.sic) < 0.05 && Math.abs((e.overwaterHrs || 0) - want.overwaterHrs) < 0.05 &&
+        Math.abs((e.longLineHrs || 0) - want.longLineHrs) < 0.05 && isFW(e) === isFW(want);
     });
   }
   function applySeed(list) {
