@@ -242,6 +242,7 @@
   <!-- ======================= TAB: FLIGHT OPS ======================= -->
   <section class="view" id="view-fuel" aria-labelledby="fuelTitle">
     <div class="viewhead"><h2 id="fuelTitle">Flight Ops</h2><span class="offlinepill">OFFLINE OK</span></div>
+    <button type="button" class="btn gpsconvopen" id="gpsConvertBtn">&#8853; GPS Convert <span>Garmin &amp; ForeFlight formats</span></button>
 
     <!-- TOP: Compact Aircraft & Tail strip -->
     <div class="card opsstrip" id="opsAircraftCard">
@@ -310,7 +311,6 @@
       </div>
       <input type="hidden" id="fbStart">
       <input type="hidden" id="fbEnd">
-      <input type="hidden" id="fbReserveLbs" value="0">
       <input type="hidden" id="fbRtbMin" value="">
 
       <div class="fuelhero" id="fbOut">
@@ -332,13 +332,12 @@
       </div>
       <div class="fuelburned" id="fbBurnedLine"><span id="fbBurnedWrap">Fuel Burned: <strong id="fbBurned">&mdash;</strong></span><span class="checkstamp" id="fbCheckStamp"></span></div>
       <p class="fuelmsg" id="fbMsg">Tap START FUEL to begin.</p>
-      <div class="fuelactions">
+      <div class="fuelactions single">
         <button type="button" class="btn refuelbtn" id="fbRefuelBtn">Refuel / Reset</button>
-        <button type="button" class="reservepill" id="fbReservePill" data-kp="reserve" aria-label="Company Min Floor (lbs), 0 = off">Co. Min Floor <strong id="fbReserveDisp">OFF</strong></button>
       </div>
       <!-- Air Attack / RTB: Bingo Fuel, Time On Station, Bug-Out -->
       <div class="rtbstrip" id="rtbStrip">
-        <div class="rtbhead"><span class="rtbtitle">Air Attack / RTB</span><span class="rtbtag" id="fbReserveTag">USFS 20m reserve</span></div>
+        <div class="rtbhead"><span class="rtbtitle">Air Attack / RTB</span><span class="rtbtag" id="fbReserveTag">30m reserve</span></div>
         <div class="rtbinrow">
           <button type="button" class="fueltile rtbtile" id="fbRtbTile" data-kp="rtb" aria-label="RTB / Time to Fire (min)">
             <span class="tl">RTB / Time to Fire</span>
@@ -376,11 +375,27 @@
     <!-- Active Fire Sortie -->
     <div class="card" id="dipCard">
       <h3 class="cardtitle">Active Fire Sortie</h3>
-      <label class="field"><span>Fire Name</span><input type="text" id="dipFire" placeholder="e.g. Phelan Fire"></label>
-      <div class="fireline">
-        <label class="field"><span>Dip Site / Location</span><input type="text" id="dipSite" placeholder="e.g. Lake Alpha, or tap GPS"></label>
-        <button type="button" class="btn gpspill" id="dipGpsBtn">GPS</button>
+      <div class="savedpick">
+        <label class="field"><span>Fire Name</span><select id="dipFire" aria-label="Fire Name"></select></label>
+        <button type="button" class="btn pickplus" id="fireAddBtn" aria-label="Add new fire">+</button>
+        <button type="button" class="btn pickmanage" id="fireManageBtn" aria-label="Manage saved fires">Manage</button>
       </div>
+      <div class="pickedit hidden" id="fireAddRow">
+        <input type="text" id="fireNewInput" placeholder="New fire name, e.g. Phelan Fire" autocomplete="off" aria-label="New fire name">
+        <div class="btnrow"><button type="button" class="btn primary" id="fireSaveBtn">Save Fire</button><button type="button" class="btn" id="fireCancelBtn">Cancel</button></div>
+      </div>
+      <div class="picklist hidden" id="fireManageList"></div>
+      <div class="savedpick dip">
+        <label class="field"><span>Dip Site / Location</span><select id="dipSite" aria-label="Dip Site"></select></label>
+        <button type="button" class="btn pickplus" id="siteAddBtn" aria-label="Add new dip site">+</button>
+        <button type="button" class="btn gpspill" id="dipGpsBtn">GPS</button>
+        <button type="button" class="btn pickmanage" id="siteManageBtn" aria-label="Manage saved dip sites">Manage</button>
+      </div>
+      <div class="pickedit hidden" id="siteAddRow">
+        <input type="text" id="siteNewInput" placeholder="New dip site, e.g. Lake Alpha" autocomplete="off" aria-label="New dip site">
+        <div class="btnrow"><button type="button" class="btn primary" id="siteSaveBtn">Save Dip Site</button><button type="button" class="btn" id="siteCancelBtn">Cancel</button></div>
+      </div>
+      <div class="picklist hidden" id="siteManageList"></div>
       <p class="muted small" id="dipGpsMsg"></p>
       <div class="missionchecks">
         <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
@@ -441,6 +456,139 @@
       <div id="ckDoneList" class="ckdonelist"></div>
       <button type="button" class="btn ckreset" id="ckResetBtn">Reset Checklist</button>
     </details>
+  </section>
+
+
+  <!-- ======================= GPS COORDINATE CONVERTER (v17, sub-view of Flight Ops) ======================= -->
+  <section class="view" id="view-gps" aria-labelledby="gpsTitle">
+    <button type="button" class="btn gpsback" id="gpsBackBtn">&#8592; Back to Flight Ops</button>
+    <div class="viewhead"><h2 id="gpsTitle">GPS Coordinate Converter</h2><span class="offlinepill">OFFLINE OK</span></div>
+    <div class="card gpscard">
+      <div class="gpsmodes" id="gpsModes" role="tablist">
+        <button type="button" class="gpsmode active" data-mode="auto">Auto / Paste</button>
+        <button type="button" class="gpsmode" data-mode="dms">DMS</button>
+        <button type="button" class="gpsmode" data-mode="ddm">DDM</button>
+        <button type="button" class="gpsmode" data-mode="dd">DD</button>
+        <button type="button" class="gpsmode" data-mode="grid">UTM / MGRS</button>
+      </div>
+      <p class="gpsdigitshint" id="gpsDigitsHint">Digits only is fine: <strong>403512 1050457</strong> &middot; no decimals or symbols needed</p>
+      <div class="gpshem">
+        <div class="gpshempair"><span class="gpshemlbl">Lat default</span><button type="button" class="hembtn" data-hem="lat" data-val="N">N</button><button type="button" class="hembtn" data-hem="lat" data-val="S">S</button></div>
+        <div class="gpshempair"><span class="gpshemlbl">Lon default</span><button type="button" class="hembtn" data-hem="lon" data-val="W">W</button><button type="button" class="hembtn" data-hem="lon" data-val="E">E</button></div>
+      </div>
+      <p class="muted small gpshemnote">No N/S/W/E or minus sign? Assumes <strong id="gpsHemAssume">N &amp; W</strong>.</p>
+
+      <div class="gpspane" id="gpsPaneAuto">
+        <label class="field"><span>Type or paste what ground read</span>
+          <textarea id="gpsInput" rows="2" placeholder="e.g. 40 35 07 / 105 04 34&#10;or 13T DE 93555 92796" autocapitalize="characters" autocomplete="off" spellcheck="false"></textarea>
+        </label>
+        <div class="gpschips hidden" id="gpsChips" aria-live="polite"></div>
+        <div class="gpspad" id="gpsPad" aria-label="Digits keypad">
+          <button type="button" class="gpskey" data-gk="1">1</button><button type="button" class="gpskey" data-gk="2">2</button><button type="button" class="gpskey" data-gk="3">3</button>
+          <button type="button" class="gpskey" data-gk="4">4</button><button type="button" class="gpskey" data-gk="5">5</button><button type="button" class="gpskey" data-gk="6">6</button>
+          <button type="button" class="gpskey" data-gk="7">7</button><button type="button" class="gpskey" data-gk="8">8</button><button type="button" class="gpskey" data-gk="9">9</button>
+          <button type="button" class="gpskey space" data-gk="space">SPACE</button><button type="button" class="gpskey" data-gk="0">0</button><button type="button" class="gpskey back" data-gk="back">&#9003;</button>
+        </div>
+        <button type="button" class="btn gpskbdtoggle" id="gpsKbdBtn">&#9000; Keyboard (decimals, symbols, UTM / MGRS letters)</button>
+      </div>
+
+      <div class="gpspane hidden" id="gpsPaneDms">
+        <div class="gpsgrid dms">
+          <span class="gpsrowlbl">Lat</span>
+          <label><span>Deg</span><input type="text" inputmode="decimal" id="dmsLatD" autocomplete="off"></label>
+          <label><span>Min</span><input type="text" inputmode="decimal" id="dmsLatM" autocomplete="off"></label>
+          <label><span>Sec</span><input type="text" inputmode="decimal" id="dmsLatS" autocomplete="off"></label>
+          <button type="button" class="hembtn rowhem" id="dmsLatH" data-row="lat">N</button>
+          <span class="gpsrowlbl">Lon</span>
+          <label><span>Deg</span><input type="text" inputmode="decimal" id="dmsLonD" autocomplete="off"></label>
+          <label><span>Min</span><input type="text" inputmode="decimal" id="dmsLonM" autocomplete="off"></label>
+          <label><span>Sec</span><input type="text" inputmode="decimal" id="dmsLonS" autocomplete="off"></label>
+          <button type="button" class="hembtn rowhem" id="dmsLonH" data-row="lon">W</button>
+        </div>
+      </div>
+
+      <div class="gpspane hidden" id="gpsPaneDdm">
+        <div class="gpsgrid ddm">
+          <span class="gpsrowlbl">Lat</span>
+          <label><span>Deg</span><input type="text" inputmode="decimal" id="ddmLatD" autocomplete="off"></label>
+          <label><span>Decimal Min</span><input type="text" inputmode="decimal" id="ddmLatM" autocomplete="off"></label>
+          <button type="button" class="hembtn rowhem" id="ddmLatH" data-row="lat">N</button>
+          <span class="gpsrowlbl">Lon</span>
+          <label><span>Deg</span><input type="text" inputmode="decimal" id="ddmLonD" autocomplete="off"></label>
+          <label><span>Decimal Min</span><input type="text" inputmode="decimal" id="ddmLonM" autocomplete="off"></label>
+          <button type="button" class="hembtn rowhem" id="ddmLonH" data-row="lon">W</button>
+        </div>
+      </div>
+
+      <div class="gpspane hidden" id="gpsPaneDd">
+        <div class="gpsgrid dd">
+          <label><span>Latitude (DD)</span><input type="text" inputmode="decimal" id="ddLat" placeholder="40.58526" autocomplete="off"></label>
+          <button type="button" class="hembtn rowhem" id="ddLatH" data-row="lat">N</button>
+          <label><span>Longitude (DD)</span><input type="text" inputmode="decimal" id="ddLon" placeholder="105.08442" autocomplete="off"></label>
+          <button type="button" class="hembtn rowhem" id="ddLonH" data-row="lon">W</button>
+        </div>
+      </div>
+
+      <div class="gpspane hidden" id="gpsPaneGrid">
+        <label class="field"><span>UTM or MGRS (WGS84)</span>
+          <input type="text" id="gpsGridInput" placeholder="13T 493555 4492796  or  13T DE 93555 92796" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+
+      <div class="btnrow gpsbtnrow">
+        <button type="button" class="btn gpsmybtn" id="gpsMyBtn">&#9678; My Current GPS</button>
+        <button type="button" class="btn" id="gpsClearBtn">Clear</button>
+      </div>
+      <p class="gpsstatus" id="gpsStatus" aria-live="polite">Enter a coordinate in any format.</p>
+    </div>
+
+    <div id="gpsResults" class="hidden">
+      <div class="card gpsout giantcard garmincard">
+        <div class="gpsouthead"><h3 class="cardtitle">GARMIN GPS</h3><span class="gpsfmt">DDM &middot; GTN / GNS / G1000</span></div>
+        <div class="giantline" id="gpsGarminLat">&mdash;</div>
+        <div class="giantline" id="gpsGarminLon">&mdash;</div>
+        <button type="button" class="btn gpsbigcopy gpscopy" data-copy="gpsGarmin2">Copy Garmin</button>
+        <div class="gps3row"><span class="gps3lbl">3-decimal</span><span class="gps3val" id="gpsGarmin3">&mdash;</span><button type="button" class="btn copybtn gpscopy gps3copy" data-copy="gpsGarmin3">Copy</button></div>
+        <span class="hidden" id="gpsGarmin2" aria-hidden="true"></span>
+      </div>
+      <div class="card gpsout giantcard ffcard">
+        <div class="gpsouthead"><h3 class="cardtitle">FOREFLIGHT</h3><span class="gpsfmt">Search / FPL entry</span></div>
+        <div class="gpslbl">ForeFlight DDM</div>
+        <div class="giantline ff" id="gpsFfDDMShow">&mdash;</div>
+        <button type="button" class="btn gpsbigcopy gpscopy" data-copy="gpsFfDDM">Copy ForeFlight DDM</button>
+        <div class="gpslbl">ForeFlight Decimal Degrees</div>
+        <div class="giantline ff" id="gpsFfDDShow">&mdash;</div>
+        <button type="button" class="btn gpsbigcopy gpscopy" data-copy="gpsFfDD">Copy ForeFlight DD</button>
+        <div class="gps3row"><span class="gps3lbl">DMS</span><span class="gps3val" id="gpsFfDMS">&mdash;</span><button type="button" class="btn copybtn gpscopy gps3copy" data-copy="gpsFfDMS">Copy</button></div>
+        <span class="hidden" id="gpsFfDDM" aria-hidden="true"></span>
+        <span class="hidden" id="gpsFfDD" aria-hidden="true"></span>
+      </div>
+      <div class="card gpsout">
+        <label class="field"><span>Dip site label (optional)</span><input type="text" id="gpsDipLabel" placeholder="e.g. Lake Alpha" autocomplete="off"></label>
+        <div class="btnrow">
+          <button type="button" class="btn primary" id="gpsSaveDipBtn">Save as Dip Site</button>
+          <button type="button" class="btn" id="gpsClearBtn2">Clear</button>
+        </div>
+        <p class="muted small" id="gpsSaveMsg"></p>
+      </div>
+      <details class="card gpsout gpsreadback" id="gpsReadback">
+        <summary>Other formats: DMS &middot; Decimal Degrees &middot; UTM &middot; MGRS &#9662;</summary>
+        <div class="gpslbl">DMS</div>
+        <div class="gpsline"><div class="gpsval" id="gpsDms">&mdash;</div><button type="button" class="btn copybtn gpscopy" data-copy="gpsDms">Copy</button></div>
+        <div class="gpslbl">Decimal Degrees</div>
+        <div class="gpsline"><div class="gpsval" id="gpsDd">&mdash;</div><button type="button" class="btn copybtn gpscopy" data-copy="gpsDd">Copy</button></div>
+        <div class="gpslbl">UTM (WGS84)</div>
+        <div class="gpsline"><div class="gpsval" id="gpsUtm">&mdash;</div><button type="button" class="btn copybtn gpscopy" data-copy="gpsUtm">Copy</button></div>
+        <div class="gpslbl">MGRS</div>
+        <div class="gpsline"><div class="gpsval" id="gpsMgrs">&mdash;</div><button type="button" class="btn copybtn gpscopy" data-copy="gpsMgrs">Copy</button></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h3 class="cardtitle">Recent Coordinates</h3>
+      <div id="gpsRecent" class="gpsrecent"><p class="muted small">No recent coordinates yet.</p></div>
+    </div>
+    <button type="button" class="btn gpsback" id="gpsBackBtn2">&#8592; Back to Flight Ops</button>
   </section>
 
   <!-- ======================= TAB 4: BACKUP & SYNC ======================= -->
@@ -562,6 +710,7 @@
     </div>
   </div>
 </div>
+<script src="./gps-convert.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

@@ -187,8 +187,8 @@
   // ---------------- navigation ----------------
   function showView(v) {
     state.view = v;
-    ['log', 'history', 'totals', 'limits', 'fuel', 'backup'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
-    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v); });
+    ['log', 'history', 'totals', 'limits', 'fuel', 'backup', 'gps'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v || (v === 'gps' && b.dataset.view === 'fuel')); });
     if (v === 'history') renderHistory();
     if (v === 'totals') renderTotals();
     if (v === 'backup') renderBackup();
@@ -1497,8 +1497,6 @@
       startTime: +f.startTime || 0,
       current: f.current === undefined || f.current === null ? '' : String(f.current),
       checkTime: +f.checkTime || 0,
-      // v16: the lbs reserve is now an OPTIONAL company floor, OFF (0) by default. The old 400 lb default is not carried over.
-      companyFloor: f.companyFloor === undefined || f.companyFloor === null || f.companyFloor === '' ? '0' : String(f.companyFloor),
       rtbMin: f.rtbMin === undefined || f.rtbMin === null ? '' : String(f.rtbMin)
     };
   }
@@ -1531,10 +1529,11 @@
     if (out.burned === 0) { out.msg = 'No fuel burned yet between Start Fuel and Current Fuel.'; return out; }
     if (mins < 1) { out.msg = 'Less than 1 minute since Start Fuel \u2014 check again shortly.'; return out; }
     out.rate = out.burned / (mins / 60);
-    out.companyFloor = Math.max(0, numOrNaN(f.companyFloor) || 0);
-    out.timeReserveLbs = Math.ceil((USFS_RESERVE_MIN / 60) * out.rate - 1e-9);
-    out.reserve = Math.max(out.companyFloor, out.timeReserveLbs);
-    out.floorGoverns = out.companyFloor > out.timeReserveLbs;
+    // v17: 30-minute landing reserve (Matt's safe margin over the USFS 20-min VFR reserve), never below the 400 lb company minimum.
+    out.companyFloor = DEFAULT_COMPANY_MIN_FUEL_LBS;
+    out.timeReserveLbs = Math.ceil((DEFAULT_RESERVE_MINUTES / 60) * out.rate - 1e-9);
+    out.reserve = Math.max(DEFAULT_COMPANY_MIN_FUEL_LBS, out.timeReserveLbs);
+    out.floorGoverns = DEFAULT_COMPANY_MIN_FUEL_LBS > out.timeReserveLbs;
     // Live countdown: subtract time passed since the last check.
     var sinceCheckHrs = Math.max(0, Date.now() - f.checkTime) / 3600000;
     out.endure = cur / out.rate - sinceCheckHrs;
@@ -1551,13 +1550,11 @@
   }
   function renderFuelTiles() {
     var f = fuelState();
-    $('fbStart').value = f.start; $('fbEnd').value = f.current; $('fbReserveLbs').value = f.companyFloor;
+    $('fbStart').value = f.start; $('fbEnd').value = f.current;
     if ($('fbRtbMin')) $('fbRtbMin').value = f.rtbMin;
 
     $('fbStartDisp').textContent = f.start === '' ? '\u2014' : Math.round(+f.start).toLocaleString();
     $('fbEndDisp').textContent = f.current === '' ? '\u2014' : Math.round(+f.current).toLocaleString();
-    var cf = Math.round(+f.companyFloor || 0);
-    $('fbReserveDisp').textContent = cf > 0 ? cf.toLocaleString() + ' lbs' : 'OFF';
     if ($('fbRtbDisp')) {
       $('fbRtbDisp').textContent = f.rtbMin === '' ? '\u2014' : String(Math.round(+f.rtbMin));
       $('fbRtbTile').classList.toggle('set', f.rtbMin !== '');
@@ -1581,7 +1578,7 @@
     box.classList.remove('st-green', 'st-amber', 'st-red');
     if (!c.ok) {
       set('fbRate', '\u2014'); set('fbRateMin', 'lbs/hr'); set('fbEndure', '\u2014'); set('fbToReserve', '\u2014');
-      set('fbReserveNote', (+f.companyFloor > 0) ? 'USFS 20m reserve \u00b7 floor ' + Math.round(+f.companyFloor).toLocaleString() + ' lbs' : 'USFS 20m reserve');
+      set('fbReserveNote', RESERVE_LABEL);
       renderRtb(c);
       $('fbBurned').textContent = (!isNaN(c.burned) && f.checkTime) ? Math.round(c.burned).toLocaleString() + ' lbs' : '\u2014';
       $('fbCheckStamp').textContent = f.checkTime ? 'Checked ' + clockHM(f.checkTime) : '';
@@ -1593,7 +1590,7 @@
     set('fbRateMin', 'lbs/hr \u00b7 ' + (Math.round(c.rate / 60 * 10) / 10).toFixed(1) + ' lbs/min');
     set('fbEndure', c.endure <= 0 ? '0h 00m' : hm(c.endure));
     set('fbToReserve', c.toRes <= 0 ? '0h 00m' : hm(c.toRes));
-    set('fbReserveNote', (c.floorGoverns ? 'floor ' : 'USFS 20m = ') + Math.round(c.reserve).toLocaleString() + ' lbs');
+    set('fbReserveNote', (c.floorGoverns ? DEFAULT_COMPANY_MIN_FUEL_LBS.toLocaleString() + ' lbs min' : DEFAULT_RESERVE_MINUTES + 'm reserve = ' + Math.round(c.reserve).toLocaleString() + ' lbs'));
     renderRtb(c);
     if (c.toRes <= 0 || c.toRes < 10 / 60) box.classList.add('st-red');
     else if (c.toRes < 0.5) box.classList.add('st-amber');
@@ -1618,11 +1615,6 @@
     f.current = v; f.checkTime = Date.now();
     saveFuel(f); renderFuel();
   }
-  function setReserve(v) {
-    var f = fuelState();
-    f.companyFloor = v === '' ? '0' : String(Math.max(0, Math.round(parseFloat(v)) || 0));
-    saveFuel(f); renderFuel();
-  }
   function setRtbMin(v) {
     var f = fuelState();
     f.rtbMin = v === '' ? '' : String(Math.max(0, Math.round(parseFloat(v)) || 0));
@@ -1638,9 +1630,11 @@
   }
 
   // ======================= Air Attack / RTB: Bingo Fuel, On Station, Bug-Out (v16) =======================
-  // USFS MATOC B.15(b)(14), p. 61: "Fuel Reserve - To provide adequate fuel reserve all operations shall comply
-  // with 14 CFR 91 for VFR (20-minutes reserve)."
-  var USFS_RESERVE_MIN = 20;
+  // USFS MATOC B.15(b)(14), p. 61 requires the 14 CFR 91 VFR 20-minute reserve. Matt plans to land with 30 minutes
+  // as a safe margin, and never below the 400 lb company minimum fuel. Both are constants so they are easy to change.
+  var DEFAULT_RESERVE_MINUTES = 30;
+  var DEFAULT_COMPANY_MIN_FUEL_LBS = 400;
+  var RESERVE_LABEL = DEFAULT_RESERVE_MINUTES + 'm reserve \u00b7 ' + DEFAULT_COMPANY_MIN_FUEL_LBS + ' lbs min';
   function stationFmt(mins) {
     var m = Math.round(mins);
     if (m < 60) return m + 'm';
@@ -1680,8 +1674,8 @@
     var box = $('fbStationBox');
     box.classList.remove('st-green', 'st-amber', 'st-red');
     $('fbBingoBox').classList.remove('bingo-now');
-    if (c.ok) tag.textContent = r.floorGoverns ? ('Floor ' + r.companyFloor.toLocaleString() + ' lbs') : ('USFS 20m = ' + r.timeReserveLbs.toLocaleString() + ' lbs');
-    else tag.textContent = (+c.f.companyFloor > 0) ? ('USFS 20m \u00b7 floor ' + Math.round(+c.f.companyFloor).toLocaleString() + ' lbs') : 'USFS 20m reserve';
+    if (c.ok) tag.textContent = r.floorGoverns ? (DEFAULT_COMPANY_MIN_FUEL_LBS.toLocaleString() + ' lbs min \u00b7 ' + DEFAULT_RESERVE_MINUTES + 'm rsv') : (DEFAULT_RESERVE_MINUTES + 'm reserve = ' + r.timeReserveLbs.toLocaleString() + ' lbs');
+    else tag.textContent = RESERVE_LABEL;
     if (!r.ready) {
       $('fbBingo').textContent = '\u2014';
       $('fbBingoNote').textContent = c.ok && !r.rtbSet ? 'set RTB time' : 'lbs';
@@ -1713,7 +1707,7 @@
   function refuelReset() {
     var f = fuelState();
     if ((f.start !== '' || f.startTime) && !confirm('Refuel / Reset: clear Start Fuel, Current Fuel and the clock for the next fuel cycle?')) return;
-    saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, companyFloor: f.companyFloor, rtbMin: f.rtbMin });
+    saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, rtbMin: f.rtbMin });
     $('fbMsg').classList.remove('warn');
     renderFuel();
     toast('Fuel check reset \u00b7 tap START FUEL');
@@ -1723,7 +1717,7 @@
     // Carry over any values saved by the old timer/wheel calculator.
     if (!load(FUEL_LS.check, null)) {
       var p = load(FUEL_LS.prefs, null);
-      if (p) saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, companyFloor: '0', rtbMin: '' });
+      if (p) saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, rtbMin: '' });
     }
     $('fbRefuelBtn').addEventListener('click', refuelReset);
     if ($('fbRtbElapsedBtn')) $('fbRtbElapsedBtn').addEventListener('click', useElapsedForRtb);
@@ -1736,7 +1730,6 @@
   var KP_FIELDS = {
     start: { label: 'START FUEL (LBS)', input: 'fbStart', decimal: false },
     current: { label: 'CURRENT FUEL (LBS)', input: 'fbEnd', decimal: false },
-    reserve: { label: 'COMPANY MIN FLOOR (LBS) \u00b7 0 = OFF', input: 'fbReserveLbs', decimal: false },
     rtb: { label: 'RTB / TIME TO FIRE (MIN)', input: 'fbRtbMin', decimal: false },
     hobbsStart: { label: 'START HOBBS', input: 'opsHobbsStart', decimal: true },
     hobbsEnd: { label: 'END HOBBS', input: 'opsHobbsEnd', decimal: true },
@@ -1751,9 +1744,9 @@
     if (!def || !$('cockpitPad')) return;
     kp.field = field; kp.fresh = true;
     var v = $(def.input).value;
-    if (field === 'start' || field === 'current' || field === 'reserve' || field === 'rtb') {
+    if (field === 'start' || field === 'current' || field === 'rtb') {
       var fs = fuelState();
-      v = field === 'start' ? fs.start : field === 'current' ? fs.current : field === 'reserve' ? fs.companyFloor : fs.rtbMin;
+      v = field === 'start' ? fs.start : field === 'current' ? fs.current : fs.rtbMin;
     }
     var eb = $('kpElapsedBtn');
     if (eb) {
@@ -1801,8 +1794,6 @@
     } else if (field === 'current') {
       if (v === '') { toast('Enter Current Fuel'); return; }
       setCurrentFuel(String(Math.round(parseFloat(v))));
-    } else if (field === 'reserve') {
-      setReserve(v === '' ? '0' : String(Math.round(parseFloat(v))));
     } else if (field === 'rtb') {
       setRtbMin(v === '' ? '' : String(Math.round(parseFloat(v))));
     } else if (field === 'hobbsStart') {
@@ -1862,6 +1853,121 @@
     if (changed) persistEntries();
   }
 
+  // ======================= Saved Fire Name & Dip Site dropdowns with rollover (v17) =======================
+  // hlog.fireNames.v1 / hlog.dipSites.v1 = ['Phelan Fire', ...]; the last selection lives in the dip sortie state,
+  // so it rolls over to the next flight and across reloads.
+  var PICKS = {
+    fire: { ls: 'hlog.fireNames.v1', sel: 'dipFire', addBtn: 'fireAddBtn', manageBtn: 'fireManageBtn', row: 'fireAddRow', input: 'fireNewInput', saveBtn: 'fireSaveBtn', cancelBtn: 'fireCancelBtn', list: 'fireManageList', noun: 'fire', addLabel: '+ Add New Fire\u2026', noneLabel: '\u2014 Select fire \u2014' },
+    site: { ls: 'hlog.dipSites.v1', sel: 'dipSite', addBtn: 'siteAddBtn', manageBtn: 'siteManageBtn', row: 'siteAddRow', input: 'siteNewInput', saveBtn: 'siteSaveBtn', cancelBtn: 'siteCancelBtn', list: 'siteManageList', noun: 'dip site', addLabel: '+ Add New Dip Site\u2026', noneLabel: '\u2014 Select dip site \u2014' }
+  };
+  function pickList(kind) {
+    var l = load(PICKS[kind].ls, []);
+    if (!Array.isArray(l)) l = [];
+    return l.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+  }
+  function pickFind(list, name) {
+    var n = String(name || '').trim().toLowerCase();
+    for (var i = 0; i < list.length; i++) if (list[i].toLowerCase() === n) return list[i];
+    return null;
+  }
+  function pickAdd(kind, name) {
+    name = String(name || '').trim();
+    if (!name) return '';
+    var l = pickList(kind);
+    var hit = pickFind(l, name);
+    if (hit) return hit;
+    l.push(name); save(PICKS[kind].ls, l);
+    return name;
+  }
+  function pickCurrent(kind) { var d = dipState(); return kind === 'fire' ? d.fire : d.site; }
+  function pickSelect(kind, name) {
+    name = String(name || '').trim();
+    if (name) name = pickAdd(kind, name);
+    var d = dipState();
+    if (kind === 'fire') d.fire = name; else d.site = name;
+    saveDip(d);
+    renderPicks();
+    renderOpsPreview(); renderOpsTiles();
+    return name;
+  }
+  function renderPick(kind) {
+    var P = PICKS[kind], sel = $(P.sel);
+    if (!sel) return;
+    var cur = pickCurrent(kind);
+    if (cur) cur = pickAdd(kind, cur);
+    var l = pickList(kind);
+    var html = '<option value="">' + esc(l.length ? P.noneLabel : '\u2014 None saved \u2014') + '</option>';
+    l.forEach(function (n) { html += '<option value="' + esc(n) + '">' + esc(n) + '</option>'; });
+    html += '<option value="__add__">' + esc(P.addLabel) + '</option>';
+    sel.innerHTML = html;
+    sel.value = cur && pickFind(l, cur) ? pickFind(l, cur) : '';
+    if (!$(P.list).classList.contains('hidden')) renderPickManage(kind);
+  }
+  function renderPicks() { renderPick('fire'); renderPick('site'); }
+  function renderPickManage(kind) {
+    var P = PICKS[kind], box = $(P.list), l = pickList(kind), cur = pickCurrent(kind);
+    if (!l.length) { box.innerHTML = '<p class="muted small">No saved ' + (kind === 'fire' ? 'fires' : 'dip sites') + '.</p><button type="button" class="btn small" data-pickdone="' + kind + '">Done</button>'; return; }
+    box.innerHTML = '<div class="picklisthint">Tap \u2715 to remove a saved ' + P.noun + ' (asks first).</div>' + l.map(function (n) {
+      return '<div class="pickitem' + (n === cur ? ' cur' : '') + '"><button type="button" class="pickname" data-pickuse="' + kind + '" data-name="' + esc(n) + '">' + esc(n) + (n === cur ? ' \u2713' : '') + '</button><button type="button" class="pickdel" data-pickdel="' + kind + '" data-name="' + esc(n) + '" aria-label="Remove ' + esc(n) + '">\u2715</button></div>';
+    }).join('') + '<button type="button" class="btn small pickdone" data-pickdone="' + kind + '">Done</button>';
+  }
+  function openPickAdd(kind, prefill) {
+    var P = PICKS[kind];
+    $(P.row).classList.remove('hidden');
+    $(P.list).classList.add('hidden');
+    $(P.input).value = prefill || '';
+    renderPick(kind);
+    try { $(P.input).focus(); } catch (e) {}
+  }
+  function closePickAdd(kind) { var P = PICKS[kind]; $(P.row).classList.add('hidden'); $(P.input).value = ''; renderPick(kind); }
+  function savePickAdd(kind) {
+    var P = PICKS[kind];
+    var v = $(P.input).value.trim();
+    if (!v) { toast('Type a ' + P.noun + ' name'); return; }
+    var existed = !!pickFind(pickList(kind), v);
+    pickSelect(kind, v);
+    closePickAdd(kind);
+    toast((existed ? 'Selected ' : 'Saved ') + P.noun + ': ' + pickCurrent(kind));
+  }
+  function initPicks() {
+    if (!$('dipFire') || $('dipFire').tagName !== 'SELECT') return;
+    ['fire', 'site'].forEach(function (kind) {
+      var P = PICKS[kind];
+      $(P.sel).addEventListener('change', function () {
+        if (this.value === '__add__') { openPickAdd(kind); return; }
+        pickSelect(kind, this.value);
+      });
+      $(P.addBtn).addEventListener('click', function () {
+        if ($(P.row).classList.contains('hidden')) openPickAdd(kind); else closePickAdd(kind);
+      });
+      $(P.cancelBtn).addEventListener('click', function () { closePickAdd(kind); });
+      $(P.saveBtn).addEventListener('click', function () { savePickAdd(kind); });
+      $(P.input).addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); savePickAdd(kind); } });
+      $(P.manageBtn).addEventListener('click', function () {
+        var box = $(P.list);
+        var show = box.classList.contains('hidden');
+        $(P.row).classList.add('hidden');
+        box.classList.toggle('hidden', !show);
+        if (show) renderPickManage(kind);
+      });
+      $(P.list).addEventListener('click', function (ev) {
+        var b = ev.target.closest('button');
+        if (!b) return;
+        if (b.dataset.pickdone) { $(P.list).classList.add('hidden'); return; }
+        if (b.dataset.pickuse) { pickSelect(kind, b.dataset.name); renderPickManage(kind); return; }
+        if (b.dataset.pickdel) {
+          var n = b.dataset.name;
+          if (!confirm('Remove "' + n + '" from saved ' + (kind === 'fire' ? 'fires' : 'dip sites') + '?')) return;
+          save(P.ls, pickList(kind).filter(function (x) { return x !== n; }));
+          if (pickCurrent(kind) === n) { var d = dipState(); if (kind === 'fire') d.fire = ''; else d.site = ''; saveDip(d); }
+          renderPick(kind); renderPickManage(kind); renderOpsPreview();
+          toast('Removed ' + n);
+        }
+      });
+    });
+    renderPicks();
+  }
+
   // ======================= Dips & Drops sortie counter (Flight Ops) =======================
   var DIP_LS = 'hlog.dipSortie.v1';
   function dipState() {
@@ -1899,8 +2005,7 @@
   function renderDip() {
     if (!$('dipCard')) return;
     var d = dipState();
-    if (document.activeElement !== $('dipFire')) $('dipFire').value = d.fire;
-    if (document.activeElement !== $('dipSite')) $('dipSite').value = d.site;
+    renderPicks();
     var c = dipCounts(d);
     $('dipCount').textContent = String(c.drops);
     $('dipHookCount').textContent = String(c.hooks);
@@ -1917,11 +2022,10 @@
   }
   function initDip() {
     if (!$('dipCard')) return;
-    $('dipFire').addEventListener('input', function () { var d = dipState(); d.fire = this.value.trim(); saveDip(d);  renderOpsPreview(); renderOpsTiles(); });
-    $('dipSite').addEventListener('input', function () { var d = dipState(); d.site = this.value.trim(); saveDip(d); });
+    initPicks();
     $('dipAddBtn').addEventListener('click', function () {
       var d = dipState();
-      d.site = $('dipSite').value.trim(); d.fire = $('dipFire').value.trim();
+      d.site = pickCurrent('site'); d.fire = pickCurrent('fire');
       d.events.push({ type: 'drop', site: d.site, t: Date.now() });
       saveDip(d); renderDip(); renderOpsPreview();
       if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
@@ -1944,9 +2048,11 @@
       msg.textContent = 'Getting GPS position\u2026';
       navigator.geolocation.getCurrentPosition(function (pos) {
         var lat = pos.coords.latitude.toFixed(5), lon = pos.coords.longitude.toFixed(5);
-        $('dipSite').value = lat + ', ' + lon;
-        var d = dipState(); d.site = $('dipSite').value; saveDip(d);
-        msg.textContent = 'Dip site set from GPS (' + lat + ', ' + lon + '). You can rename it.';
+        var label = lat + ', ' + lon;
+        try { if (window.GpsConvert) label = window.GpsConvert.formats(pos.coords.latitude, pos.coords.longitude).short; } catch (e) {}
+        pickSelect('site', label);
+        openPickAdd('site', label);
+        msg.textContent = 'Dip site saved from GPS: ' + label + '. Edit the name and tap Save Dip Site to label it, or Cancel to keep the coordinates.';
       }, function (err) {
         msg.textContent = 'Could not get GPS (' + (err && err.code === 1 ? 'location permission denied' : 'no position fix') + '). Type the dip site instead.';
       }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
@@ -2171,7 +2277,7 @@
   }
   function buildOpsEntry() {
     var d = dipState();
-    d.fire = $('dipFire').value.trim(); d.site = $('dipSite').value.trim(); saveDip(d);
+    d.fire = pickCurrent('fire'); d.site = pickCurrent('site'); saveDip(d);
     var c = dipCounts(d);
     var ft = opsFlightTime();
     var bucket = $('opsBucketChk').checked, tanked = $('opsTankedChk').checked;
@@ -2236,7 +2342,7 @@
   }
   function editOpsInLogFlight() {
     var d = dipState();
-    d.fire = $('dipFire').value.trim(); d.site = $('dipSite').value.trim(); saveDip(d);
+    d.fire = pickCurrent('fire'); d.site = pickCurrent('site'); saveDip(d);
     var c = dipCounts(d);
     if (state.editingId) resetForm();
     setLogMode('single');
@@ -2521,6 +2627,7 @@
     initDip();
     initOps();
     initKeypad();
+    initGps();
     initChecklist();
     $('cancelEditBtn').addEventListener('click', function () { resetForm(); showView('history'); });
     $('fType').addEventListener('change', function () {
@@ -2662,8 +2769,239 @@
     autoLoadSeedIfEmpty().then(function () { migrateExternalLoadBaseline(); if (state.view === 'totals') renderTotals(); });
   }
 
+  // ======================= GPS Coordinate Converter (v17, 100% offline) =======================
+  var GPS_RECENT_LS = 'hlog.gpsRecent.v1';
+  var gps = { mode: 'auto', defLat: 'N', defLon: 'W', kbd: false, result: null, interps: [], pick: 0, rowLat: {}, rowLon: {} };
+  function gpsRecent() { var r = load(GPS_RECENT_LS, []); return Array.isArray(r) ? r : []; }
+  function gpsRemember(lat, lon, input) {
+    var r = gpsRecent().filter(function (x) { return Math.abs(x.lat - lat) > 1e-7 || Math.abs(x.lon - lon) > 1e-7; });
+    r.unshift({ lat: lat, lon: lon, input: String(input || '').slice(0, 60), t: Date.now() });
+    save(GPS_RECENT_LS, r.slice(0, 5));
+    renderGpsRecent();
+  }
+  function renderGpsRecent() {
+    var box = $('gpsRecent'); if (!box) return;
+    var r = gpsRecent();
+    if (!r.length) { box.innerHTML = '<p class="muted small">No recent coordinates yet.</p>'; return; }
+    box.innerHTML = r.map(function (x, i) {
+      var f = window.GpsConvert.formats(x.lat, x.lon);
+      var tm = ''; try { var d = new Date(x.t); tm = pad(d.getHours()) + ':' + pad(d.getMinutes()); } catch (e) {}
+      return '<button type="button" class="gpsrecentitem" data-recent="' + i + '"><span class="gr1">' + esc(f.short) + '</span><span class="gr2">' + esc(f.ffDD) + (x.input ? ' &middot; typed: ' + esc(x.input) : '') + ' &middot; ' + esc(tm) + '</span></button>';
+    }).join('');
+  }
+  function gpsSetStatus(msg, bad) { var s = $('gpsStatus'); s.textContent = msg; s.classList.toggle('bad', !!bad); }
+  function gpsShow(lat, lon, meta) {
+    var f = window.GpsConvert.formats(lat, lon);
+    gps.result = { lat: lat, lon: lon, f: f };
+    $('gpsGarminLat').textContent = f.garminLat2;
+    $('gpsGarminLon').textContent = f.garminLon2;
+    $('gpsFfDDMShow').textContent = f.ffDDMShow;
+    $('gpsFfDDShow').textContent = f.ffDDShow;
+    $('gpsGarmin2').textContent = f.garmin2;
+    $('gpsGarmin3').textContent = f.garmin3;
+    $('gpsFfDD').textContent = f.ffDD;
+    $('gpsFfDDM').textContent = f.ffDDM;
+    $('gpsFfDMS').textContent = f.ffDMS;
+    $('gpsDms').textContent = f.dms;
+    $('gpsDd').textContent = f.dd;
+    $('gpsUtm').textContent = f.utm;
+    $('gpsMgrs').textContent = f.mgrs;
+    $('gpsResults').classList.remove('hidden');
+    return f;
+  }
+  function gpsHide() { gps.result = null; $('gpsResults').classList.add('hidden'); }
+  function renderGpsChips() {
+    var box = $('gpsChips'); if (!box) return;
+    var list = gps.interps || [];
+    if (list.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="gpschipslbl">Read as &middot; tap to switch</div><div class="gpschiprow">' + list.map(function (it, i) {
+      return '<button type="button" class="gpschip' + (i === gps.pick ? ' on' : '') + '" data-interp="' + i + '">' + esc(it.label) + '</button>';
+    }).join('') + '</div>';
+    box.classList.remove('hidden');
+  }
+  function gpsStructuredString() {
+    var v = function (id) { return ($(id).value || '').trim(); };
+    if (gps.mode === 'dms') {
+      if (!v('dmsLatD') && !v('dmsLonD')) return '';
+      return v('dmsLatD') + ' ' + (v('dmsLatM') || '0') + ' ' + (v('dmsLatS') || '0') + ' ' + $('dmsLatH').textContent + ' / ' + v('dmsLonD') + ' ' + (v('dmsLonM') || '0') + ' ' + (v('dmsLonS') || '0') + ' ' + $('dmsLonH').textContent;
+    }
+    if (gps.mode === 'ddm') {
+      if (!v('ddmLatD') && !v('ddmLonD')) return '';
+      return v('ddmLatD') + ' ' + (v('ddmLatM') || '0') + ' ' + $('ddmLatH').textContent + ' / ' + v('ddmLonD') + ' ' + (v('ddmLonM') || '0') + ' ' + $('ddmLonH').textContent;
+    }
+    if (gps.mode === 'dd') {
+      if (!v('ddLat') && !v('ddLon')) return '';
+      return v('ddLat') + ' ' + $('ddLatH').textContent + ' / ' + v('ddLon') + ' ' + $('ddLonH').textContent;
+    }
+    if (gps.mode === 'grid') return v('gpsGridInput');
+    return ($('gpsInput').value || '').trim();
+  }
+  var gpsLastInput = '';
+  function gpsConvertNow(remember) {
+    if (!window.GpsConvert) return;
+    var str = gpsStructuredString();
+    gps.interps = []; gps.pick = 0;
+    if (!str) { gpsHide(); renderGpsChips(); gpsSetStatus('Enter a coordinate in any format.', false); return; }
+    var mode = gps.mode === 'grid' ? 'grid' : gps.mode;
+    var r = window.GpsConvert.parse(str, { mode: mode, defLat: gps.defLat, defLon: gps.defLon });
+    if (!r.ok) { gpsHide(); renderGpsChips(); gpsSetStatus(r.error, true); return; }
+    if (r.interps && r.interps.length > 1) {
+      gps.interps = r.interps;
+      for (var i = 0; i < r.interps.length; i++) if (r.interps[i].kind === r.chosen) gps.pick = i;
+    }
+    gpsShow(r.lat, r.lon);
+    renderGpsChips();
+    var msg = 'Read as ' + r.format + '.';
+    if (r.precisionM && r.precisionM > 1) msg += ' MGRS precision ' + r.precisionM + ' m (center of square).';
+    if (r.assumed && r.assumed.length) msg += ' Assumed ' + r.assumed.join(' & ') + '.';
+    if (gps.interps.length > 1) msg += ' Other readings are one tap away above.';
+    gpsSetStatus(msg, false);
+    gpsLastInput = str;
+    if (remember) gpsRemember(r.lat, r.lon, str);
+  }
+  function gpsPickInterp(i) {
+    var it = gps.interps[i]; if (!it) return;
+    gps.pick = i;
+    gpsShow(it.lat, it.lon);
+    renderGpsChips();
+    var names = { DD: 'Decimal Degrees', DDM: 'Degrees Decimal Minutes', DMS: 'Degrees Minutes Seconds' };
+    gpsSetStatus('Read as ' + names[it.kind] + ' (your choice).', false);
+  }
+  function gpsApplyDefaultsToRows() {
+    ['dms', 'ddm', 'dd'].forEach(function (m) {
+      if ($(m + 'LatH') && !gps.rowLat[m]) $(m + 'LatH').textContent = gps.defLat;
+      if ($(m + 'LonH') && !gps.rowLon[m]) $(m + 'LonH').textContent = gps.defLon;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.hembtn[data-hem]'), function (b) {
+      var on = b.dataset.hem === 'lat' ? b.dataset.val === gps.defLat : b.dataset.val === gps.defLon;
+      b.classList.toggle('on', on);
+    });
+    $('gpsHemAssume').textContent = gps.defLat + ' & ' + gps.defLon;
+  }
+  function gpsSetMode(m) {
+    gps.mode = m;
+    Array.prototype.forEach.call(document.querySelectorAll('#gpsModes .gpsmode'), function (b) { b.classList.toggle('active', b.dataset.mode === m); });
+    $('gpsPaneAuto').classList.toggle('hidden', m !== 'auto');
+    $('gpsPaneDms').classList.toggle('hidden', m !== 'dms');
+    $('gpsPaneDdm').classList.toggle('hidden', m !== 'ddm');
+    $('gpsPaneDd').classList.toggle('hidden', m !== 'dd');
+    $('gpsPaneGrid').classList.toggle('hidden', m !== 'grid');
+    gpsConvertNow(false);
+  }
+  function gpsClear() {
+    ['gpsInput', 'gpsGridInput', 'gpsDipLabel', 'dmsLatD', 'dmsLatM', 'dmsLatS', 'dmsLonD', 'dmsLonM', 'dmsLonS', 'ddmLatD', 'ddmLatM', 'ddmLonD', 'ddmLonM', 'ddLat', 'ddLon'].forEach(function (id) { if ($(id)) $(id).value = ''; });
+    $('gpsSaveMsg').textContent = '';
+    gps.interps = []; gpsHide(); renderGpsChips();
+    gpsSetStatus('Enter a coordinate in any format.', false);
+    if (gps.mode === 'auto' && gps.kbd) { try { $('gpsInput').focus(); } catch (e) {} }
+  }
+  function gpsKey(k) {
+    var ta = $('gpsInput');
+    var v = ta.value;
+    if (k === 'back') v = v.replace(/\s+$/, '').slice(0, -1);
+    else if (k === 'space') { if (v && !/\s$/.test(v)) v += ' '; }
+    else v += k;
+    ta.value = v;
+    gpsConvertNow(false);
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+  }
+  function gpsSetKeyboard(on) {
+    gps.kbd = on;
+    var ta = $('gpsInput');
+    $('gpsPad').classList.toggle('hidden', on);
+    $('gpsKbdBtn').textContent = on ? '\u2328 Digits keypad (0\u20139 + SPACE)' : '\u2328 Keyboard (decimals, symbols, UTM / MGRS letters)';
+    if (on) { ta.removeAttribute('readonly'); ta.removeAttribute('inputmode'); try { ta.focus(); } catch (e) {} }
+    else { ta.setAttribute('readonly', 'readonly'); ta.setAttribute('inputmode', 'none'); ta.blur(); }
+  }
+  function gpsCopy(id, btn) {
+    var text = $(id).textContent.trim().replace(/\s+/g, ' ');
+    if (!text || text === '\u2014') return;
+    var done = function () { var old = btn.textContent; btn.textContent = 'Copied'; btn.classList.add('copied'); setTimeout(function () { btn.textContent = old; btn.classList.remove('copied'); }, 1200); if (gps.result) gpsRemember(gps.result.lat, gps.result.lon, gpsLastInput); };
+    var fallback = function () {
+      try {
+        var t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+        document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+        var ok = document.execCommand('copy'); document.body.removeChild(t);
+        if (ok) done(); else toast('Copy failed \u2014 long-press the coordinate to copy');
+      } catch (e) { toast('Copy failed \u2014 long-press the coordinate to copy'); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  }
+  function openGpsConverter() { showView('gps'); }
+  function initGps() {
+    if (!$('view-gps')) return;
+    $('gpsConvertBtn').addEventListener('click', openGpsConverter);
+    $('gpsBackBtn').addEventListener('click', function () { showView('fuel'); });
+    $('gpsBackBtn2').addEventListener('click', function () { showView('fuel'); });
+    Array.prototype.forEach.call(document.querySelectorAll('#gpsModes .gpsmode'), function (b) { b.addEventListener('click', function () { gpsSetMode(b.dataset.mode); }); });
+    Array.prototype.forEach.call(document.querySelectorAll('.hembtn[data-hem]'), function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.hem === 'lat') gps.defLat = b.dataset.val; else gps.defLon = b.dataset.val;
+        gps.rowLat = {}; gps.rowLon = {};
+        gpsApplyDefaultsToRows();
+        gpsConvertNow(false);
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.hembtn.rowhem'), function (b) {
+      b.addEventListener('click', function () {
+        var lat = b.dataset.row === 'lat';
+        b.textContent = lat ? (b.textContent === 'N' ? 'S' : 'N') : (b.textContent === 'W' ? 'E' : 'W');
+        var m = b.id.slice(0, 3);
+        if (lat) gps.rowLat[m] = true; else gps.rowLon[m] = true;
+        gpsConvertNow(false);
+      });
+    });
+    ['gpsInput', 'gpsGridInput', 'dmsLatD', 'dmsLatM', 'dmsLatS', 'dmsLonD', 'dmsLonM', 'dmsLonS', 'ddmLatD', 'ddmLatM', 'ddmLonD', 'ddmLonM', 'ddLat', 'ddLon'].forEach(function (id) {
+      $(id).addEventListener('input', function () { gpsConvertNow(false); });
+    });
+    $('gpsInput').addEventListener('change', function () { gpsConvertNow(true); });
+    Array.prototype.forEach.call(document.querySelectorAll('#gpsPad .gpskey'), function (b) { b.addEventListener('click', function () { gpsKey(b.dataset.gk); }); });
+    $('gpsKbdBtn').addEventListener('click', function () { gpsSetKeyboard(!gps.kbd); });
+    $('gpsChips').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-interp]'); if (!b) return;
+      gpsPickInterp(+b.dataset.interp);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.gpscopy'), function (b) { b.addEventListener('click', function () { gpsCopy(b.dataset.copy, b); }); });
+    $('gpsClearBtn').addEventListener('click', gpsClear);
+    $('gpsClearBtn2').addEventListener('click', gpsClear);
+    $('gpsMyBtn').addEventListener('click', function () {
+      if (!navigator.geolocation) { gpsSetStatus('GPS is not available on this device.', true); return; }
+      gpsSetStatus('Getting GPS position\u2026', false);
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        var lat = pos.coords.latitude, lon = pos.coords.longitude;
+        if (gps.mode !== 'auto') gpsSetMode('auto');
+        $('gpsInput').value = lat.toFixed(6) + ', ' + lon.toFixed(6);
+        gpsConvertNow(true);
+        gpsSetStatus('Current GPS position' + (pos.coords.accuracy ? ' (\u00b1' + Math.round(pos.coords.accuracy) + ' m)' : '') + '.', false);
+      }, function (err) {
+        gpsSetStatus('Could not get GPS (' + (err && err.code === 1 ? 'location permission denied' : 'no position fix') + ').', true);
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+    });
+    $('gpsSaveDipBtn').addEventListener('click', function () {
+      if (!gps.result) { toast('Convert a coordinate first'); return; }
+      var label = $('gpsDipLabel').value.trim();
+      var name = label ? label + ' (' + gps.result.f.short + ')' : gps.result.f.short;
+      pickSelect('site', name);
+      gpsRemember(gps.result.lat, gps.result.lon, gpsLastInput);
+      $('gpsSaveMsg').textContent = 'Saved dip site: ' + pickCurrent('site') + ' \u2014 selected on Flight Ops.';
+      toast('Saved as dip site: ' + pickCurrent('site'));
+    });
+    $('gpsRecent').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-recent]'); if (!b) return;
+      var x = gpsRecent()[+b.dataset.recent]; if (!x) return;
+      if (gps.mode !== 'auto') gpsSetMode('auto');
+      $('gpsInput').value = x.lat.toFixed(6) + ', ' + x.lon.toFixed(6);
+      gpsConvertNow(false);
+      window.scrollTo(0, 0);
+    });
+    gpsApplyDefaultsToRows();
+    gpsSetKeyboard(false);
+    renderGpsRecent();
+  }
+
   // Exposed for testing only.
-  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
+  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, gpsParse: function (s, o) { return window.GpsConvert.parse(s, o); }, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
