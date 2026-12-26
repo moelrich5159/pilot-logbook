@@ -1,5 +1,5 @@
-const CACHE = 'helicopter-logbook-v36.5';
-const ASSETS = ['./', './index.html', './styles.css', './app.js', './gps-convert.js', './part95.js', './airports-icao.js', './manifest.webmanifest', './google-apps-script.gs', './reconciled-seed.json', './qrgen.js', './hmgb.js', './solar.js',
+const CACHE = 'helicopter-logbook-v36.6';
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './gps-convert.js', './part95.js', './airports-icao.js', './manifest.webmanifest', './google-apps-script.gs', './reconciled-seed.json', './qrgen.js', './hmgb.js', './solar.js', './supabase-sync.js',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
   './favicon.ico', './favicon-32.png', './icon-1024.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())); });

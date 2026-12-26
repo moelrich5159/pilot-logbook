@@ -1044,6 +1044,7 @@
   }
 
   window.FBHmgb = {
+    persist: persist, newBaseRecord: newBaseRecord, // v36.6: cloud hydration hooks
     init: init, activeComms: activeComms, savePilotComms: savePilotComms, render: render, store: store, parseQrPayload: parseQrPayload, baseQrPayload: baseQrPayload, crewQrPayload: crewQrPayload,
     importQr: importQr, managerQrPayload: managerQrPayload, accessLevel: accessLevel, opHandle: opHandle, kmlFor: kmlFor, gpxFor: gpxFor, billingCalc: billingCalc, billingCsv: billingCsv, preuseStats: preuseStats, findItemByLabel: findItemByLabel
   };

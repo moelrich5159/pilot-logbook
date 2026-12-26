@@ -6701,6 +6701,9 @@
     return n;
   }
 
+  // v36.6: re-render the Cockpit Frequency Card after Supabase public helibase hydration (pilot's customized rows stay untouched).
+  document.addEventListener('firebug:cloudhydrated', function () { try { renderFreqCard(); } catch (e) {} });
+
   window.HLog = { reserveLbs: reserveLbs, setReserveLbs: setReserveLbs, showView: showView, todayISO: todayISO, savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, gpsParse: function (s, o) { return window.GpsConvert.parse(s, o); }, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook, matocB24: matocB24, densityAltitude: densityAltitude, wxLocation: wxLocation, wxStore: wxStore, dutyReadout: dutyReadout, dutyStore: dutyStore, startDutyDay: startDutyDay, endDutyDay: endDutyDay, airportByIcao: airportByIcao, findNearestAirports: findNearestAirports, classifyFix: classifyFix, apList: apList, srcBadgeText: srcBadgeText };
 
 
