@@ -1171,7 +1171,8 @@
     if (/^https:\/\/docs\.google\.com\//.test(state.settings.sheetUrl || '')) { open.href = state.settings.sheetUrl; open.classList.remove('hidden'); }
     else open.classList.add('hidden');
     var pend = pendingEntries().length;
-    syncStatus((syncConfigured() ? 'Google Sheets sync configured.' : 'Not configured yet. Flights are saved safely on this device.') +
+    if (connectNotice) syncStatus(connectNotice.msg, connectNotice.cls); // v32: keep the 1-tap connect result visible across re-renders
+    else syncStatus((syncConfigured() ? 'Google Sheets sync configured.' : 'Not configured yet. Flights are saved safely on this device.') +
       '\n' + state.entries.length + ' flights on this device · ' + pend + ' pending sync' + (state.deleted.length ? ' · ' + state.deleted.length + ' deletion(s) pending' : '') +
       (state.settings.lastSync ? '\nLast sync: ' + state.settings.lastSync : ''));
     var st = $('storageStatus');
@@ -3392,7 +3393,7 @@
 
     $('printBtn').addEventListener('click', function () { buildPrint(); window.print(); });
 
-    $('saveSettingsBtn').addEventListener('click', function () { readSettingsForm(); persistSettings(); renderBackup(); toast('Settings saved on this device'); });
+    $('saveSettingsBtn').addEventListener('click', function () { connectNotice = null; readSettingsForm(); persistSettings(); renderBackup(); toast('Settings saved on this device'); });
     $('showTokenBtn').addEventListener('click', function () {
       var i = $('sToken'); var show = i.type === 'password'; i.type = show ? 'text' : 'password'; this.textContent = show ? 'Hide' : 'Show';
     });
@@ -3404,9 +3405,9 @@
       toast('Passphrase generated — use the same one in the Apps Script');
     });
     $('sAutoSync').addEventListener('change', function () { readSettingsForm(); persistSettings(); });
-    $('testConnBtn').addEventListener('click', testConnection);
-    $('syncNowBtn').addEventListener('click', function () { syncPending(false); });
-    $('pullBtn').addEventListener('click', pullFromSheet);
+    $('testConnBtn').addEventListener('click', function () { connectNotice = null; testConnection(); });
+    $('syncNowBtn').addEventListener('click', function () { connectNotice = null; syncPending(false); });
+    $('pullBtn').addEventListener('click', function () { connectNotice = null; pullFromSheet(); });
     $('copyScriptBtn').addEventListener('click', copyScript);
     $('exportCsvBtn').addEventListener('click', exportCsv);
     $('exportJsonBtn').addEventListener('click', exportJson);
@@ -3423,6 +3424,93 @@
     window.addEventListener('online', function () { updateSyncPill(); if (syncConfigured() && state.settings.autoSync) syncPending(true); });
     window.addEventListener('offline', updateSyncPill);
     window.addEventListener('beforeprint', function () { if (state.view !== 'totals') showView('totals'); buildPrint(); });
+  }
+
+  var connectNotice = null; // v32 { msg, cls } shown in the Backup status box after a 1-tap connect link
+  // ======================= 1-tap Google Sheets connect link (#connect=...) — v32 =======================
+  // A one-time link like ./#connect=<base64url JSON {scriptUrl, token, sheetUrl, autoSync}> configures
+  // Auto-Sync without typing. The hash is wiped from the URL bar/history immediately so the token never lingers.
+  function decodeBase64UrlUtf8(str) {
+    var b64 = String(str || '').replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    try { b64 = decodeURIComponent(b64); } catch (e) {}
+    b64 = b64.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    var pct = ''; for (var j = 0; j < bytes.length; j++) pct += '%' + ('0' + bytes[j].toString(16)).slice(-2);
+    return decodeURIComponent(pct);
+  }
+  function clearConnectHash() {
+    try { history.replaceState(null, '', location.pathname + location.search); }
+    catch (e) { try { location.hash = ''; } catch (_) {} }
+  }
+  function connectToast(msg, ms) {
+    toast(msg);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { $('toast').classList.remove('show'); }, ms || 6000);
+  }
+  function connectPing() {
+    var autoOn = state.settings.autoSync !== false;
+    var savedNote = 'Settings saved on this device' + (autoOn ? ' with Auto-Sync ON' : '') + '.';
+    if (!navigator.onLine) {
+      connectNotice = { msg: 'Google Sheets settings saved \u2713 \u2014 you appear to be offline, so the connection was not tested yet.\n' + savedNote + ' Tap Test Connection once you have signal.', cls: 'err' };
+      syncStatus('Google Sheets settings saved \u2713 \u2014 you appear to be offline, so the connection was not tested yet.\n' + savedNote + ' Tap Test Connection once you have signal.', 'err');
+      connectToast('Google Sheets settings saved \u2014 offline, will connect when online');
+      return;
+    }
+    syncStatus('Connecting to Google Sheets\u2026');
+    fetch(scriptUrlWith({ action: 'ping', token: state.settings.token }), { method: 'GET', redirect: 'follow' })
+      .then(parseJsonResponse)
+      .then(function (r) {
+        if (r && r.ok) {
+          connectNotice = { msg: 'Connected \u2713 Google Sheets' + (autoOn ? ' \u2014 Auto-Sync ON' : ' \u2014 Auto-Sync OFF') + '. "Logbook" tab has ' + r.count + ' entries.', cls: 'ok' };
+          renderBackup();
+          syncStatus('Connected \u2713 Google Sheets' + (autoOn ? ' \u2014 Auto-Sync ON' : ' \u2014 Auto-Sync OFF') + '. "Logbook" tab has ' + r.count + ' entries.', 'ok');
+          connectToast('Connected to Google Sheets \u2014 Auto-Sync ' + (autoOn ? 'ON' : 'OFF'));
+          updateSyncPill();
+          if (autoOn && (pendingEntries().length || state.deleted.length)) syncPending(true);
+        } else {
+          connectNotice = { msg: 'Google Sheets settings saved, but the connection test failed: ' + ((r && r.error) || 'unknown error') + '\n' + savedNote, cls: 'err' };
+          syncStatus('Google Sheets settings saved, but the connection test failed: ' + ((r && r.error) || 'unknown error') + '\n' + savedNote, 'err');
+          connectToast('Settings saved \u2014 Google Sheets connection test failed');
+        }
+      })
+      .catch(function (err) {
+        connectNotice = { msg: 'Google Sheets settings saved, but Google could not be reached (' + err.message + ').\n' + savedNote + ' Tap Test Connection when you have signal.', cls: 'err' };
+        syncStatus('Google Sheets settings saved, but Google could not be reached (' + err.message + ').\n' + savedNote + ' Tap Test Connection when you have signal.', 'err');
+        connectToast('Settings saved \u2014 could not reach Google Sheets right now');
+      });
+  }
+  // Returns true if the URL carried a #connect= payload (handled or rejected).
+  function handleConnectHash() {
+    var h = location.hash || '';
+    if (h.indexOf('#connect=') !== 0) return false;
+    var raw = h.slice('#connect='.length);
+    clearConnectHash(); // wipe immediately, before anything else
+    if (IS_DEMO) { toast(DEMO_SYNC_MSG); return true; }
+    var payload = null;
+    try { payload = JSON.parse(decodeBase64UrlUtf8(raw)); } catch (e) { payload = null; }
+    var scriptUrl = payload && typeof payload.scriptUrl === 'string' ? payload.scriptUrl.trim() : '';
+    var token = payload && (typeof payload.token === 'string' || typeof payload.token === 'number') ? String(payload.token).trim() : '';
+    showView('backup');
+    if (!payload || typeof payload !== 'object' || scriptUrl.indexOf('https://script.google.com/macros/s/') !== 0 || !token) {
+      connectNotice = { msg: 'This connect link is invalid or incomplete, so nothing was changed.\nAsk for a fresh 1-tap connect link.', cls: 'err' };
+      renderBackup();
+      syncStatus('This connect link is invalid or incomplete, so nothing was changed.\nAsk for a fresh 1-tap connect link.', 'err');
+      connectToast('Connect link invalid \u2014 settings not changed');
+      return true;
+    }
+    state.settings.scriptUrl = scriptUrl;
+    state.settings.token = token;
+    if (typeof payload.sheetUrl === 'string' && payload.sheetUrl.trim()) state.settings.sheetUrl = payload.sheetUrl.trim();
+    state.settings.autoSync = payload.autoSync === undefined || payload.autoSync === null ? true : !(payload.autoSync === false || payload.autoSync === 'false' || payload.autoSync === 0);
+    persistSettings();
+    renderBackup();
+    updateSyncPill();
+    connectPing();
+    return true;
   }
 
   function init() {
@@ -3456,7 +3544,10 @@
     migrateExternalLoadBaseline();
     autoLoadSeedIfEmpty().then(function () { migrateExternalLoadBaseline(); if (state.view === 'totals') renderTotals(); });
     if (IS_DEMO) initDemo();
+    handleConnectHash();
   }
+  // If the app is already open (e.g. Home Screen PWA) and the 1-tap link only changes the hash, handle it too.
+  window.addEventListener('hashchange', function () { if ((location.hash || '').indexOf('#connect=') === 0) handleConnectHash(); });
 
   // ======================= Demo Mode UI & flight-time fast-forward (v24) =======================
   var DEMO_FIRES = ['Phelan Fire', 'Dragon Bravo', 'Little Giant Fire'];
