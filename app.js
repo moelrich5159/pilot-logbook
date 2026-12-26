@@ -151,7 +151,7 @@
     var nm = near.nm;
     var nmTxt = (nm < 10 ? nm.toFixed(1) : Math.round(nm)) + ' NM';
     if (nm <= LZ_RADIUS_NM) return { code: near.airport.icao, near: near, off: false, ref: '' };
-    return { code: LZ_CODE, near: near, off: true, ref: 'Off-Airport LZ (' + nmTxt + ' from ' + near.airport.icao + ')' };
+    return { code: LZ_CODE, near: near, off: true, ref: 'Off-Airport LZ (' + nmTxt + ' from ' + placeLabel(near.airport.icao) + ')' };
   }
   function normFuelStops(list) {
     if (typeof list === 'string') { try { list = JSON.parse(list); } catch (x) { list = []; } }
@@ -264,12 +264,13 @@
     if (!opts.fromPop && prev && prev !== v && window.history && history.pushState) {
       try { history.pushState({ view: v }, '', location.pathname + location.search + '#' + v); } catch (_) {}
     }
-    ['log', 'history', 'totals', 'limits', 'fuel', 'backup', 'gps'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
+    ['log', 'history', 'totals', 'limits', 'fuel', 'backup', 'gps', 'duty'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v || (v === 'gps' && b.dataset.view === 'fuel')); });
     if (v === 'history') renderHistory();
     if (v === 'totals') renderTotals();
     if (v === 'backup') renderBackup();
     if (v === 'limits') renderLimits();
+    if (v === 'duty') renderDuty();
     if (v === 'fuel') { renderFuel(); renderFlightTimer(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsTiles(); renderOpsPreview(); }
     if (typeof renderCockpitHud === 'function') renderCockpitHud();
     if (v === 'log' && !state.editingId && $('fHobbsEnd').value === '') prefillFormHobbs();
@@ -1167,7 +1168,8 @@
     ioStatus('CSV exported (' + state.entries.length + ' entries, 38 columns).', 'ok');
   }
   function exportJson() {
-    var data = { app: 'Helicopter Digital Logbook', version: 1, exportedAt: nowISO(), entries: state.entries, deletedIds: state.deleted, customTypes: state.customTypes };
+    var dutyBk = dutyStore();
+    var data = { app: 'Helicopter Digital Logbook', version: 1, exportedAt: nowISO(), entries: state.entries, deletedIds: state.deleted, customTypes: state.customTypes, dutyDays: { days: dutyBk.days, offDays: dutyBk.offDays }, weather: wxStore() };
     download('helicopter-logbook-backup-' + todayISO() + '.json', JSON.stringify(data, null, 2), 'application/json');
     ioStatus('JSON backup exported (' + state.entries.length + ' entries).', 'ok');
   }
@@ -1244,6 +1246,7 @@
         if (/\.json$/i.test(file.name) || text.trim().charAt(0) === '{' || text.trim().charAt(0) === '[') {
           var data = JSON.parse(text);
           list = Array.isArray(data) ? data : (data.entries || []);
+          if (!Array.isArray(data)) mergeDutyBackup(data);
           if (!Array.isArray(data) && Array.isArray(data.customTypes)) {
             data.customTypes.forEach(function (t) { if (state.customTypes.indexOf(t) < 0) state.customTypes.push(t); });
             save(LS.types, state.customTypes);
@@ -1272,7 +1275,7 @@
     else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
     else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
     var n = state.entries.length;
-    $('headerSub').textContent = (navigator.onLine ? 'Online' : 'Offline') + ' · saved on this device';
+    $('headerSub').textContent = (navigator.onLine ? 'Online' : 'Offline') + ' · saved on this device · v35';
   }
   function readSettingsForm() {
     state.settings.sheetUrl = $('sSheetUrl').value.trim();
@@ -3739,7 +3742,7 @@
     var rollingDay = todayISO();
     setInterval(function () {
       var now = todayISO();
-      if (now !== rollingDay) { rollingDay = now; if (state.view === 'totals') renderTotals(); if (state.view === 'limits') renderLimits(); }
+      if (now !== rollingDay) { rollingDay = now; if (state.view === 'totals') renderTotals(); if (state.view === 'limits') renderLimits(); if (state.view === 'duty') renderDuty(); }
     }, 60000);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && state.view === 'totals') renderTotals();
@@ -3749,6 +3752,7 @@
     if (IS_DEMO) initDemo();
     handleConnectHash();
     initFlow();
+    initDuty();
   }
   // If the app is already open (e.g. Home Screen PWA) and the 1-tap link only changes the hash, handle it too.
   window.addEventListener('hashchange', function () { if ((location.hash || '').indexOf('#connect=') === 0) handleConnectHash(); });
@@ -4665,7 +4669,8 @@
   function apList() {
     if (AP_LIST) return AP_LIST;
     AP_LIST = (window.ICAO_AIRPORTS || []).map(function (r) {
-      return { icao: r[0], name: r[1] || '', city: r[2] || '', lat: +r[3], lon: +r[4], elevFt: (r[5] === null || r[5] === undefined || r[5] === '') ? null : +r[5] };
+      var src = r[6] === 'L' ? 'LID' : (r[6] === 'H' ? 'HB' : 'ICAO');
+      return { icao: r[0], name: r[1] || '', city: r[2] || '', lat: +r[3], lon: +r[4], elevFt: (r[5] === null || r[5] === undefined || r[5] === '') ? null : +r[5], src: src };
     });
     AP_MAP = {};
     AP_LIST.forEach(function (a) { AP_MAP[a.icao] = a; });
@@ -4972,7 +4977,7 @@
     var g = $('opsGpsChip');
     if (f.gpsStatus === 'ok' && f.gps) {
       var near = findNearestAirports(f.gps.lat, f.gps.lon, 1)[0];
-      g.textContent = 'GPS fix' + (near ? ' \u00b7 nearest ' + near.airport.icao : '');
+      g.textContent = 'GPS fix' + (near ? ' \u00b7 nearest ' + placeLabel(near.airport.icao) + ' (' + srcBadgeText(near.airport) + ')' : '');
       g.className = 'gpschip ok';
     } else if (f.gpsStatus === 'denied' || f.gpsStatus === 'unavailable') {
       g.textContent = f.gpsStatus === 'denied' ? 'GPS blocked' : 'No GPS fix';
@@ -5007,11 +5012,19 @@
     renderIcaoList();
   }
   function closeIcaoPicker() { $('icaoModal').classList.add('hidden'); }
+  function srcBadgeText(a) { return !a ? 'ICAO' : (a.src === 'LID' ? 'FAA LID' : (a.src === 'HB' ? 'USFS Helibase' : 'ICAO')); }
+  function srcBadgeHtml(a) {
+    var t = srcBadgeText(a);
+    var cls = t === 'FAA LID' ? 'lid' : (t === 'USFS Helibase' ? 'hb' : 'icao');
+    return '<span class="srcbadge ' + cls + '">' + t + '</span>';
+  }
   function icaoRowHtml(a, tag, nm) {
-    return '<button type="button" class="icaorow" role="option" data-icao="' + esc(a.icao) + '">' +
-      '<strong class="icaorowcode">' + esc(a.icao) + '</strong>' +
+    var hb = a.src === 'HB';
+    return '<button type="button" class="icaorow' + (hb ? ' hbrow' : '') + '" role="option" data-icao="' + esc(a.icao) + '">' +
+      '<strong class="icaorowcode' + (hb ? ' lzcode hbcode' : '') + '">' + esc(hb ? a.name : a.icao) + '</strong>' +
       '<span class="icaorowtxt"><span class="icaorowname">' + esc(a.name) + '</span><span class="icaorowcity">' + esc(a.city) + (a.elevFt !== null ? ' \u00b7 ' + Math.round(a.elevFt).toLocaleString() + ' ft' : '') + '</span></span>' +
       (nm !== undefined ? '<span class="icaorownm">' + (nm < 10 ? nm.toFixed(1) : Math.round(nm)) + ' NM</span>' : '') +
+      srcBadgeHtml(a) +
       (tag ? '<span class="icaorowtag">' + esc(tag) + '</span>' : '') + '</button>';
   }
   function renderIcaoList() {
@@ -5022,7 +5035,7 @@
       var starts = [], contains = [];
       for (var i = 0; i < list.length; i++) {
         var a = list[i];
-        if (a.icao.indexOf(q) === 0) starts.push(a);
+        if (a.icao.indexOf(q) === 0 || (a.src === 'HB' && a.name.toUpperCase().indexOf(q) === 0)) starts.push(a);
         else if (a.name.toUpperCase().indexOf(q) >= 0 || a.city.toUpperCase().indexOf(q) >= 0) contains.push(a);
       }
       var res = starts.concat(contains).slice(0, 40);
@@ -5128,7 +5141,8 @@
   // ======================= v34: Hot Refuel (rotors turning) vs Shutdown (end flight) =======================
   var JET_A_LBS_PER_GAL = 6.7;
   var MATOC_CONT_LIMIT_MS = 4 * 3600000;       // USFS MATOC: shut down after 4 hours flight (Hobbs) time...
-  var MATOC_CONT_WARN_MS = 3.5 * 3600000;      // ...amber heads-up at 3:30
+  var MATOC_CONT_WARN_MS = 3.5 * 3600000;      // ...yellow heads-up at 3:30 (v35)
+  var MATOC_CONT_RED_MS = 3.75 * 3600000;      // ...red alarm at 3:45, stays red through and past 4:00 (v35)
   var MATOC_FUEL_CYCLES = 2;                   // ...or 2 fuel cycles, whichever occurs first.
   function flightIsActive() { var t = flightTimerState(); return !!t.startTime && !!t.running; }
   function flightIsStopped() { var t = flightTimerState(); return !!t.startTime && !t.running && !!t.endTime; }
@@ -5148,11 +5162,15 @@
     var ms = t.startTime ? effectiveFlightElapsedMs() : 0;
     var cycles = hotCycleCount(f);
     var level = '';
-    if (ms >= MATOC_CONT_LIMIT_MS || cycles >= MATOC_FUEL_CYCLES) level = 'red';
+    if (ms >= MATOC_CONT_RED_MS || cycles >= MATOC_FUEL_CYCLES) level = 'red';
     else if (ms >= MATOC_CONT_WARN_MS) level = 'amber';
     var cyc = cycles >= MATOC_FUEL_CYCLES ? 'Fuel cycle ' + cycles + '/' + MATOC_FUEL_CYCLES + ' — Shutdown req' : 'Fuel cycle ' + cycles + '/' + MATOC_FUEL_CYCLES;
     var txt = 'MATOC continuous ' + hmClock(ms) + ' / 4:00 · ' + cyc;
-    if (level === 'red') txt = (cycles >= MATOC_FUEL_CYCLES && ms < MATOC_CONT_LIMIT_MS ? 'MATOC: 2 fuel cycles — shutdown required' : 'MATOC: 4:00 continuous — shutdown required') + ' · ' + hmClock(ms) + ' / 4:00 · Fuel cycle ' + cycles + '/' + MATOC_FUEL_CYCLES;
+    if (level === 'red') {
+      var why = (cycles >= MATOC_FUEL_CYCLES && ms < MATOC_CONT_RED_MS) ? 'MATOC: 2 fuel cycles — shutdown required'
+        : (ms >= MATOC_CONT_LIMIT_MS ? 'MATOC: 4:00 continuous — shutdown required' : 'MATOC: 3:45 continuous — shut down by 4:00');
+      txt = why + ' · ' + hmClock(ms) + ' / 4:00 · Fuel cycle ' + cycles + '/' + MATOC_FUEL_CYCLES;
+    }
     else if (level === 'amber') txt = 'MATOC continuous ' + hmClock(ms) + ' / 4:00 — approaching 4 hr limit · ' + cyc;
     return { show: active && (!!f.tookOff || cycles > 0 || !!t.startTime), level: level, text: txt, cycles: cycles, ms: ms };
   }
@@ -5457,7 +5475,801 @@
   }
 
   // Exposed for testing only.
-  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, gpsParse: function (s, o) { return window.GpsConvert.parse(s, o); }, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook };
+  // ======================= v35: Weather step (NOAA NWS primary, Aviation Weather Center METAR/TAF) =======================
+  var WX_LS = 'hlog.weather.v35';
+  var wxBusy = false;
+  var wxStatus = '';
+  function wxStore() {
+    var w = load(WX_LS, null);
+    if (!w || typeof w !== 'object') w = {};
+    w.manual = w.manual || {};
+    return w;
+  }
+  function saveWx(w) { save(WX_LS, w); }
+  // Location for weather: manual station/coords > last GPS fix > departure airport > last landed.
+  function wxLocation() {
+    var w = wxStore();
+    if (w.manual.lat !== undefined && w.manual.lat !== '' && isFinite(+w.manual.lat) && isFinite(+w.manual.lon)) {
+      return { lat: +w.manual.lat, lon: +w.manual.lon, label: w.manual.place || 'Manual coordinates', station: w.manual.station || '' };
+    }
+    if (w.manual.station) {
+      var sa = airportByIcao(w.manual.station);
+      if (sa) return { lat: sa.lat, lon: sa.lon, label: sa.icao + ' ' + sa.name, station: /^[A-Z]{4}$/.test(sa.icao) ? sa.icao : '' , place: sa };
+    }
+    var fix = null;
+    try { var f = flowState(); if (f && f.gps && isFinite(f.gps.lat)) fix = f.gps; } catch (x) {}
+    if (!fix) { var lf = load(LAST_FIX_LS, null); if (lf && isFinite(lf.lat)) fix = lf; }
+    if (fix) {
+      var near = findNearestAirports(fix.lat, fix.lon, 6).filter(function (n) { return n.airport.src === 'ICAO'; })[0];
+      var here = classifyFix(fix.lat, fix.lon);
+      return { lat: fix.lat, lon: fix.lon, label: here && !here.off ? placeLabel(here.code) + ' (GPS)' : 'GPS position', station: near ? near.airport.icao : '' };
+    }
+    var dep = '';
+    try { dep = flowDeparture(); } catch (x) {}
+    if (!dep) dep = lastLandedIcao();
+    var ap = dep ? airportByIcao(dep) : null;
+    if (ap) {
+      var st = ap.src === 'ICAO' ? ap.icao : '';
+      if (!st) { var n2 = findNearestAirports(ap.lat, ap.lon, 6).filter(function (n) { return n.airport.src === 'ICAO'; })[0]; st = n2 ? n2.airport.icao : ''; }
+      return { lat: ap.lat, lon: ap.lon, label: placeLabel(ap.icao) + ' ' + (ap.name || ''), station: st };
+    }
+    return null;
+  }
+  function wxFetchJson(url, ms) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms || 10000);
+    return fetch(url, { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' }).then(function (r) {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }, function (e) { clearTimeout(timer); throw e; });
+  }
+  function wxFetchText(url, ms) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms || 10000);
+    return fetch(url, { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' }).then(function (r) {
+      clearTimeout(timer);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    }, function (e) { clearTimeout(timer); throw e; });
+  }
+  function cToF(c) { return c * 9 / 5 + 32; }
+  function fToC(f) { return (f - 32) * 5 / 9; }
+  function mphToKt(m) { return m * 0.868976; }
+  function parseWindMph(s) {
+    var nums = String(s || '').match(/\d+/g);
+    if (!nums) return null;
+    return Math.max.apply(null, nums.map(Number));
+  }
+  // Density altitude: PA = elev + (29.92 - altimeter inHg) * 1000; DA = PA + 120 * (OAT - ISA at PA).
+  function densityAltitude(elevFt, altimInHg, tempC) {
+    elevFt = parseFloat(elevFt); altimInHg = parseFloat(altimInHg); tempC = parseFloat(tempC);
+    if (!isFinite(elevFt) || !isFinite(altimInHg) || !isFinite(tempC) || altimInHg <= 0) return null;
+    var pa = elevFt + (29.92 - altimInHg) * 1000;
+    var isa = 15 - 2 * (pa / 1000);
+    var da = pa + 120 * (tempC - isa);
+    return { pa: Math.round(pa), da: Math.round(da), isa: Math.round(isa * 10) / 10 };
+  }
+  function refreshWeather(manualTap) {
+    var loc = wxLocation();
+    var w = wxStore();
+    if (!loc) { wxStatus = 'No location yet — enter a station (e.g. KCYS) or coordinates below.'; renderDuty(); return; }
+    if (!navigator.onLine) { wxStatus = 'Offline — showing last saved weather' + (w.fetchedAt ? ' from ' + localStamp(w.fetchedAt) : '') + '. Manual entry works.'; renderDuty(); return; }
+    if (wxBusy) return;
+    wxBusy = true; wxStatus = 'Fetching NOAA weather…'; renderDuty();
+    var lat = Math.round(loc.lat * 10000) / 10000, lon = Math.round(loc.lon * 10000) / 10000;
+    var result = { lat: lat, lon: lon, label: loc.label, station: loc.station || '' };
+    var errs = [];
+    var nws = wxFetchJson('https://api.weather.gov/points/' + lat + ',' + lon).then(function (p) {
+      var hourly = p && p.properties && p.properties.forecastHourly;
+      if (!hourly) throw new Error('no hourly');
+      return wxFetchJson(hourly);
+    }).then(function (h) {
+      var per = h && h.properties && h.properties.periods && h.properties.periods[0];
+      if (!per) throw new Error('no period');
+      var tempC = per.temperatureUnit === 'C' ? per.temperature : fToC(per.temperature);
+      var windMph = parseWindMph(per.windSpeed);
+      result.nws = {
+        tempF: per.temperatureUnit === 'C' ? Math.round(cToF(per.temperature)) : per.temperature,
+        tempC: Math.round(tempC * 10) / 10,
+        windDir: per.windDirection || '',
+        windKt: windMph === null ? null : Math.round(mphToKt(windMph)),
+        windText: per.windSpeed || '',
+        short: per.shortForecast || '',
+        rh: per.relativeHumidity && per.relativeHumidity.value,
+        startTime: per.startTime || ''
+      };
+    }).catch(function (e) { errs.push('NWS forecast unavailable'); });
+    var alerts = wxFetchJson('https://api.weather.gov/alerts/active?point=' + lat + ',' + lon).then(function (a) {
+      result.alerts = ((a && a.features) || []).map(function (f) {
+        var p = f.properties || {};
+        return { event: p.event || '', headline: p.headline || '', severity: p.severity || '', expires: p.ends || p.expires || '' };
+      });
+    }).catch(function (e) { errs.push('NWS alerts unavailable'); });
+    var station = loc.station;
+    var awc = Promise.resolve();
+    if (station) {
+      var kmhToKt = function (v) { return v === null || v === undefined ? null : Math.round(v * 0.539957); };
+      // Fallback when Aviation Weather Center blocks browser (CORS) access: NOAA api.weather.gov station observations (CORS-friendly).
+      var noaaObs = function () {
+        return wxFetchJson('https://api.weather.gov/stations/' + encodeURIComponent(station) + '/observations?limit=8').then(function (d) {
+          var feats = (d && d.features) || [];
+          if (!feats.length) throw new Error('no obs');
+          var p = feats[0].properties || {};
+          var raw = '';
+          feats.forEach(function (f) { if (!raw && f.properties && f.properties.rawMessage) raw = f.properties.rawMessage; });
+          var alt = null;
+          var am = raw.match(/\sA(\d{4})\b/);
+          if (am) alt = parseInt(am[1], 10) / 100;
+          else if (p.seaLevelPressure && p.seaLevelPressure.value) alt = null;
+          var clouds = (p.cloudLayers || []).map(function (c) { return { cover: c.amount, base: c.base && c.base.value !== null ? Math.round(c.base.value * 3.280839895) : null }; });
+          var visSm = p.visibility && p.visibility.value !== null ? Math.round(p.visibility.value / 1609.344) : null;
+          result.metar = {
+            raw: raw ? 'METAR ' + raw.replace(/^METAR\s+/, '') : (station + ' ' + (p.textDescription || '')),
+            temp: p.temperature ? p.temperature.value : null,
+            dewp: p.dewpoint ? p.dewpoint.value : null,
+            wdir: p.windDirection ? p.windDirection.value : null,
+            wspd: p.windSpeed ? kmhToKt(p.windSpeed.value) : null,
+            wgst: p.windGust ? kmhToKt(p.windGust.value) : null,
+            visib: visSm === null ? '' : visSm,
+            altimInHg: alt,
+            elevFt: p.elevation && p.elevation.value !== null ? Math.round(p.elevation.value * 3.280839895) : null,
+            fltCat: '', reportTime: p.timestamp || '', clouds: clouds, source: 'NOAA NWS station observation'
+          };
+        });
+      };
+      // NOAA api.weather.gov station observations (CORS-friendly). Aviation Weather Center sends no CORS header,
+      // so a browser fetch there would fail and log a console error; it is only tried if NOAA has no observation.
+      var metarP = noaaObs().catch(function () {
+        return wxFetchJson('https://aviationweather.gov/api/data/metar?ids=' + encodeURIComponent(station) + '&format=json').then(function (m) {
+          var o = Array.isArray(m) ? m[0] : null;
+          if (!o) throw new Error('no metar');
+          result.metar = {
+            raw: o.rawOb || '', temp: o.temp, dewp: o.dewp, wdir: o.wdir, wspd: o.wspd, wgst: o.wgst,
+            visib: o.visib, altimHpa: o.altim, altimInHg: o.altim ? Math.round(o.altim * 0.0295299830714 * 100) / 100 : null,
+            elevFt: o.elev !== undefined && o.elev !== null ? Math.round(o.elev * 3.280839895) : null,
+            fltCat: o.fltCat || '', reportTime: o.reportTime || '', clouds: o.clouds || [], source: 'Aviation Weather Center'
+          };
+        });
+      }).catch(function () { errs.push('METAR unavailable'); });
+      // TAF: Aviation Weather Center (and NOAA tgftp text) do not allow browser CORS reads, so try AWC quietly and
+      // otherwise keep the cached / manually entered TAF.
+      // TAF: Aviation Weather Center sends no CORS header, so browsers cannot read its TAF. Keep the cached or manually pasted TAF.
+      var tafP = Promise.resolve().then(function () { if (!result.taf) if (!wxStore().taf && !(wxStore().manual || {}).taf) errs.push('TAF: paste manually'); });
+      awc = Promise.all([metarP, tafP]);
+    }
+    Promise.all([nws, alerts, awc]).then(function () {
+      wxBusy = false;
+      var w2 = wxStore();
+      var got = result.nws || result.metar || result.taf || result.alerts;
+      if (got) {
+        result.fetchedAt = Date.now();
+        result.manual = w2.manual || {};
+        if (!result.alerts) result.alerts = w2.alerts || [];
+        saveWx(result);
+        wxStatus = errs.length ? 'Updated from NOAA · ' + errs.join(', ') : 'Updated from NOAA';
+      } else {
+        wxStatus = 'Could not reach NOAA' + (w2.fetchedAt ? ' — showing saved weather from ' + localStamp(w2.fetchedAt) : '') + '. Manual entry works.';
+      }
+      if (state.view === 'duty') renderDuty();
+    });
+  }
+  function wxFireAlert(a) { return /red flag|fire weather|wind advisory|high wind|extreme wind/i.test(a.event || ''); }
+  function wxCeiling(clouds) {
+    var c = (clouds || []).filter(function (x) { return /BKN|OVC|VV/.test(x.cover || ''); })[0];
+    return c ? c.cover + ' ' + (c.base !== null && c.base !== undefined ? Number(c.base).toLocaleString() + ' ft' : '') : ((clouds || []).length ? 'No ceiling' : 'CLR');
+  }
+  function weatherCardHtml(act) {
+    var w = wxStore();
+    var loc = wxLocation();
+    var m = w.manual || {};
+    var metar = w.metar || null, nws = w.nws || null;
+    var elev = m.elev !== undefined && m.elev !== '' ? m.elev : (metar && metar.elevFt !== null ? metar.elevFt : (loc && loc.place && loc.place.elevFt !== null ? loc.place.elevFt : ''));
+    if (elev === '' && loc) { var la = airportByIcao(loc.station); if (la && la.elevFt !== null) elev = la.elevFt; }
+    var altim = m.altim !== undefined && m.altim !== '' ? m.altim : (metar && metar.altimInHg ? metar.altimInHg : '');
+    var tempC = m.tempC !== undefined && m.tempC !== '' ? m.tempC : (metar && metar.temp !== undefined && metar.temp !== null ? metar.temp : (nws ? nws.tempC : ''));
+    var da = densityAltitude(elev, altim, tempC);
+    var alerts = (w.alerts || []).slice().sort(function (a, b) { return (wxFireAlert(b) ? 1 : 0) - (wxFireAlert(a) ? 1 : 0); });
+    var lat = loc ? (Math.round(loc.lat * 10000) / 10000) : '', lon = loc ? (Math.round(loc.lon * 10000) / 10000) : '';
+    var ffq = (loc && loc.station) ? loc.station : (loc ? lat + ',' + lon : '');
+    var html = '<div class="card dutycard" id="dutyWeatherCard"><h3 class="cardtitle">Weather · NOAA</h3>';
+    if (alerts.length) {
+      html += '<div class="wxalerts" id="wxAlerts">' + alerts.map(function (a) {
+        return '<div class="wxalert' + (wxFireAlert(a) ? ' fire' : '') + '"><b>' + esc(a.event) + '</b>' + (a.headline ? '<span>' + esc(a.headline) + '</span>' : '') + '</div>';
+      }).join('') + '</div>';
+    } else if (w.fetchedAt) {
+      html += '<div class="wxalerts" id="wxAlerts"><div class="wxalert none">No active NWS alerts for this location</div></div>';
+    }
+    html += '<div class="wxloc" id="wxLoc">Location: <b>' + esc(loc ? loc.label : 'none') + '</b>' + (loc && loc.station ? ' · METAR/TAF station ' + esc(loc.station) : '') + '</div>';
+    html += '<button type="button" class="btn primary dutybig" id="wxRefreshBtn">' + (wxBusy ? 'FETCHING NOAA WEATHER…' : 'GET NOAA WEATHER NOW') + '</button>';
+    html += '<div class="wxupdated" id="wxUpdated">' + (w.fetchedAt ? 'Last updated ' + esc(localStamp(w.fetchedAt)) + (navigator.onLine ? '' : ' · offline, saved copy') : 'No saved weather yet') + (wxStatus ? ' · ' + esc(wxStatus) : '') + '</div>';
+    if (nws) {
+      html += '<div class="wxblock" id="wxNws"><div class="wxsrc">NOAA NWS HOURLY</div><div class="wxline"><b>' + esc(nws.tempF) + '°F</b> (' + esc(nws.tempC) + '°C) · Wind ' + esc(nws.windDir) + ' ' + (nws.windKt !== null ? esc(nws.windKt) + ' kt' : esc(nws.windText)) + (nws.rh !== null && nws.rh !== undefined ? ' · RH ' + esc(Math.round(nws.rh)) + '%' : '') + '</div><div class="wxline">' + esc(nws.short) + '</div></div>';
+    }
+    if (metar) {
+      html += '<div class="wxblock" id="wxMetar"><div class="wxsrc">METAR ' + esc(w.station || '') + (metar.fltCat ? ' · ' + esc(metar.fltCat) : '') + '</div><div class="wxraw">' + esc(metar.raw) + '</div>' +
+        '<div class="wxline">Wind ' + esc(metar.wdir === 'VRB' ? 'VRB' : metar.wdir) + '° ' + esc(metar.wspd) + ' kt' + (metar.wgst ? ' G' + esc(metar.wgst) : '') + ' · Vis ' + esc(metar.visib) + ' · ' + esc(wxCeiling(metar.clouds)) + ' · Altimeter ' + esc(metar.altimInHg || '—') + '</div></div>';
+    }
+    var tafText = (m.taf && m.taf.trim()) ? m.taf : (w.taf && w.taf.raw ? w.taf.raw : '');
+    if (tafText) html += '<div class="wxblock" id="wxTaf"><div class="wxsrc">TAF ' + esc(w.station || '') + (m.taf && m.taf.trim() ? ' · manual' : '') + '</div><div class="wxraw">' + esc(tafText) + '</div></div>';
+    else html += '<div class="wxblock" id="wxTaf"><div class="wxsrc">TAF ' + esc((loc && loc.station) || '') + '</div><div class="wxline">No TAF saved — paste it below if you have it (Aviation Weather Center blocks in-browser TAF downloads).</div></div>';
+    html += '<div class="wxlinks">' +
+      (loc ? '<a class="btn" id="wxNoaaLink" target="_blank" rel="noopener" href="https://forecast.weather.gov/MapClick.php?lat=' + lat + '&lon=' + lon + '">NOAA Forecast / Spot Weather</a>' : '') +
+      (loc ? '<a class="btn" id="wxFfLink" href="foreflightmobile://maps/search?q=' + encodeURIComponent(ffq) + '">Open in ForeFlight</a>' : '') + '</div>';
+    html += '<h3 class="cardtitle" style="margin-top:12px">Density Altitude &amp; Fire Weather</h3>' +
+      '<div class="wxgrid">' +
+      '<label class="field"><span>Field Elev (ft)</span><input type="number" inputmode="decimal" id="wxElev" data-wxm="elev" value="' + esc(elev) + '"></label>' +
+      '<label class="field"><span>Altimeter (inHg)</span><input type="number" inputmode="decimal" step="0.01" id="wxAltim" data-wxm="altim" value="' + esc(altim) + '"></label>' +
+      '<label class="field"><span>Temp (°C)</span><input type="number" inputmode="decimal" id="wxTemp" data-wxm="tempC" value="' + esc(tempC) + '"></label>' +
+      '</div>' +
+      '<div class="wxda" id="wxDa">' + (da ? 'Pressure Altitude <b>' + da.pa.toLocaleString() + ' ft</b> · Density Altitude <b id="wxDaVal">' + da.da.toLocaleString() + ' ft</b>' : 'Enter Field Elev, Altimeter and Temp to compute Density Altitude') + '</div>' +
+      '<div class="wxgrid">' +
+      '<label class="field"><span>Winds / Gusts</span><input type="text" id="wxWind" data-wxm="wind" maxlength="40" value="' + esc(m.wind || '') + '" placeholder="e.g. 310/15G28"></label>' +
+      '<label class="field"><span>Visibility / Ceiling</span><input type="text" id="wxVis" data-wxm="vis" maxlength="40" value="' + esc(m.vis || '') + '" placeholder="e.g. 10 SM / BKN 080"></label>' +
+      '</div>' +
+      '<label class="field"><span>TAF (manual paste)</span><textarea id="wxTafManual" data-wxm="taf" rows="2" maxlength="1200" placeholder="Paste TAF">' + esc(m.taf || '') + '</textarea></label>' +
+      '<label class="field"><span>Spot / Fire Weather notes</span><textarea id="wxSpot" data-wxm="spot" rows="2" maxlength="400" placeholder="Spot forecast, smoke, winds aloft">' + esc(m.spot || '') + '</textarea></label>' +
+      '<div class="wxgrid">' +
+      '<label class="field"><span>Station override (ICAO)</span><input type="text" id="wxStation" data-wxm="station" maxlength="4" autocapitalize="characters" value="' + esc(m.station || '') + '" placeholder="e.g. KCYS"></label>' +
+      '<label class="field"><span>Coords override (lat, lon)</span><input type="text" id="wxCoords" maxlength="30" value="' + esc(m.lat !== undefined && m.lat !== '' ? m.lat + ', ' + m.lon : '') + '" placeholder="e.g. 41.15, -104.81"></label>' +
+      '</div>';
+    var done = !!(act.wx && act.wx.checked);
+    html += '<button type="button" class="dutytoggle wxcheck' + (done ? ' on' : '') + '" id="wxCheckBtn" aria-pressed="' + done + '">' + (done ? '✓ ' : '') + 'Weather Brief Checked</button>';
+    html += '<button type="button" class="btn primary dutybig" data-dutynext="pre">WEATHER DONE → PRE-FLIGHT / W&amp;B</button></div>';
+    return html;
+  }
+  function saveWxManualFromDom() {
+    if (!$('wxElev')) return;
+    var w = wxStore();
+    var m = w.manual || {};
+    ['elev', 'altim', 'tempC', 'wind', 'vis', 'spot', 'taf'].forEach(function (k) {
+      var el = document.querySelector('[data-wxm="' + k + '"]');
+      if (el) m[k] = el.value.trim();
+    });
+    var st = $('wxStation');
+    if (st) m.station = normIcao(st.value) || '';
+    var co = $('wxCoords');
+    if (co) {
+      var mm = co.value.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+      if (mm) { m.lat = mm[1]; m.lon = mm[2]; } else if (!co.value.trim()) { m.lat = ''; m.lon = ''; }
+    }
+    w.manual = m;
+    saveWx(w);
+  }
+
+  // ======================= v35: Day in the Life — Duty Day workflow + USFS MATOC B.24 tracker =======================
+  var DUTY_LS = 'hlog.dutyDays.v35';
+  var DUTY_STAGES = [
+    ['brief', 'Briefing'],
+    ['wx', 'Weather'],
+    ['pre', 'Pre-Flight'],
+    ['flight', 'Flight Ops'],
+    ['post', 'Post-Flight'],
+    ['end', 'End Duty']
+  ];
+  var BRIEF_ITEMS = [
+    ['wx', 'WX / TFR / NOTAMs'],
+    ['comms', 'Comms / Freqs'],
+    ['lz', 'LZ / Hazards'],
+    ['crew', 'Crew Brief']
+  ];
+  var PRE_ITEMS = [
+    ['logbook', 'Logbook'],
+    ['wb', 'Weight & Balance'],
+    ['insp', 'Pre-Flight Inspection'],
+    ['bucket', 'Bucket / Tanked Config']
+  ];
+  var POST_ITEMS = [
+    ['check', 'Post-Flight Check'],
+    ['log', 'Logbook Review'],
+    ['fuel', 'Fuel / Snags / Notes']
+  ];
+  var dutyRoleView = '';
+  var dutyCustomOpen = false;
+  var dutyTimer = null;
+
+  function dutyStore() {
+    var s = load(DUTY_LS, null);
+    if (!s || typeof s !== 'object') s = {};
+    if (!Array.isArray(s.days)) s.days = [];
+    if (!Array.isArray(s.offDays)) s.offDays = [];
+    s.days = s.days.filter(function (d) { return d && d.id && isFinite(+d.start); }).map(function (d) {
+      d.start = +d.start;
+      d.end = (d.end === null || d.end === undefined || d.end === '') ? null : +d.end;
+      d.role = d.role === 'SIC' ? 'SIC' : 'PIC';
+      d.stage = d.stage || (d.end ? 'end' : 'brief');
+      d.brief = d.brief || {};
+      d.wx = d.wx || {};
+      d.pre = d.pre || {};
+      d.post = d.post || {};
+      d.aircraft = d.aircraft || '';
+      d.hitch = d.hitch || '';
+      d.notes = d.notes || '';
+      d.postNotes = d.postNotes || '';
+      d.snags = d.snags || '';
+      return d;
+    });
+    s.offDays = s.offDays.filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x)); });
+    return s;
+  }
+  function saveDutyStore(s) { save(DUTY_LS, s); }
+  function activeDuty(s) {
+    s = s || dutyStore();
+    var open = s.days.filter(function (d) { return !d.end; });
+    open.sort(function (a, b) { return b.start - a.start; });
+    return open[0] || null;
+  }
+  function dutyById(s, id) { return s.days.filter(function (d) { return d.id === id; })[0] || null; }
+  function localDateISO(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function localHM(ms) {
+    var d = new Date(ms);
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function localStamp(ms) {
+    var d = new Date(ms);
+    return shortDate(localDateISO(ms)) + ' ' + localHM(ms);
+  }
+  function hrsBetween(a, b) { return Math.round(((b - a) / 3600000) * 10) / 10; }
+  function fmtHrs(h) { return (Math.round((h || 0) * 10) / 10).toFixed(1); }
+
+  function flightHrsOn(iso, role) {
+    var sum = 0;
+    state.entries.forEach(function (e) {
+      if (e.date !== iso || isFW(e)) return;
+      var pic = e.pic || 0, sic = e.sic || 0, tot = e.totalHrs || 0;
+      if (role === 'SIC') sum += sic > 0 ? sic : (pic > 0 ? 0 : tot);
+      else sum += pic > 0 ? pic : (sic > 0 ? 0 : tot);
+    });
+    return Math.round(sum * 10) / 10;
+  }
+  function dutyOverlapsDate(d, iso, now) {
+    var p = iso.split('-');
+    var dayStart = new Date(+p[0], +p[1] - 1, +p[2]).getTime();
+    var dayEnd = new Date(+p[0], +p[1] - 1, +p[2] + 1).getTime();
+    var end = d.end || now;
+    return d.start < dayEnd && end > dayStart;
+  }
+  function previousDutyEnd(s, beforeStart, excludeId) {
+    var prev = null;
+    s.days.forEach(function (d) {
+      if (!d.end || d.id === excludeId) return;
+      if (d.end <= beforeStart && (prev === null || d.end > prev)) prev = d.end;
+    });
+    return prev;
+  }
+
+  // MATOC B.24 status for one role. status: green | amber | red
+  function matocB24(role, now) {
+    role = role === 'SIC' ? 'SIC' : 'PIC';
+    now = now || Date.now();
+    var s = dutyStore();
+    var today = localDateISO(now);
+    var todayHrs = flightHrsOn(today, role);
+    var six = 0, sixDays = [];
+    for (var i = 0; i < 6; i++) {
+      var iso = shiftISO(today, -i);
+      var h = flightHrsOn(iso, role);
+      sixDays.push({ date: iso, hrs: h });
+      six += h;
+    }
+    six = Math.round(six * 10) / 10;
+
+    var act = activeDuty(s);
+    var dutyHrs = null, dutyRef = null;
+    if (act) { dutyHrs = hrsBetween(act.start, now); dutyRef = act; }
+    else {
+      var ended = s.days.filter(function (d) { return d.end; }).sort(function (a, b) { return b.end - a.end; });
+      if (ended[0] && localDateISO(ended[0].start) === today) { dutyRef = ended[0]; dutyHrs = hrsBetween(ended[0].start, ended[0].end); }
+    }
+
+    // Rest: before the active duty, or since the last ended duty.
+    var rest = { hours: null, status: 'green', label: 'No duty days logged yet', earliest: null, short: false };
+    if (act) {
+      var prevEnd = previousDutyEnd(s, act.start, act.id);
+      if (prevEnd === null) { rest.label = 'No previous duty day on record'; }
+      else {
+        rest.hours = hrsBetween(prevEnd, act.start);
+        rest.short = rest.hours < 10;
+        rest.label = fmtHrs(rest.hours) + ' hr rest before this duty' + (rest.short ? ' — LESS THAN 10.0 HR' : '');
+      }
+    } else {
+      var lastEnd = null;
+      s.days.forEach(function (d) { if (d.end && (lastEnd === null || d.end > lastEnd)) lastEnd = d.end; });
+      if (lastEnd !== null) {
+        rest.hours = Math.max(0, hrsBetween(lastEnd, now));
+        rest.earliest = lastEnd + 10 * 3600000;
+        if (now < rest.earliest) rest.label = 'Resting ' + fmtHrs(rest.hours) + ' hr · earliest next legal duty ' + localStamp(rest.earliest);
+        else rest.label = 'Rest complete (' + fmtHrs(rest.hours) + ' hr since last duty) · legal to start';
+      }
+    }
+    // Any rest violation in duty days that started in the last 14 days.
+    var restViolations = [];
+    s.days.forEach(function (d) {
+      if (d.start < now - 14 * 86400000) return;
+      var pe = previousDutyEnd(s, d.start, d.id);
+      if (pe !== null) {
+        var rh = hrsBetween(pe, d.start);
+        if (rh < 10) restViolations.push({ id: d.id, hours: rh, start: d.start });
+      }
+    });
+    if (restViolations.length) rest.short = true;
+    rest.status = rest.short ? 'red' : 'green';
+
+    // Days off: explicit Off marks, or (once duty tracking exists) a day with no duty and no flight.
+    var tracking = s.days.length > 0 || s.offDays.length > 0;
+    var offCount = 0, unknown = 0, dayRows = [];
+    for (var j = 0; j < 14; j++) {
+      var di = shiftISO(today, -j);
+      var onDuty = s.days.some(function (d) { return dutyOverlapsDate(d, di, now); });
+      var flew = flightHrsOn(di, role) > 0 || flightHrsOn(di, role === 'SIC' ? 'PIC' : 'SIC') > 0;
+      var markedOff = s.offDays.indexOf(di) >= 0;
+      var kind;
+      if (onDuty || flew) kind = 'duty';
+      else if (markedOff) kind = 'off';
+      else if (tracking) kind = 'off';
+      else kind = 'unknown';
+      if (kind === 'off') offCount++;
+      if (kind === 'unknown') unknown++;
+      dayRows.push({ date: di, kind: kind });
+    }
+
+    function band(value, warnAt, limitAt, overIsEqual) {
+      if (value === null) return 'green';
+      if (overIsEqual ? value >= limitAt : value > limitAt) return 'red';
+      if (value >= warnAt) return 'amber';
+      return 'green';
+    }
+    var rules = [
+      { key: 'daily', label: 'Flight time today', value: todayHrs, limit: 8, unit: 'hrs', status: band(todayHrs, 7, 8, false),
+        detail: todayHrs > 8 ? fmtHrs(todayHrs - 8) + ' hrs over the 8.0 hr daily limit' : fmtHrs(8 - todayHrs) + ' hrs remaining today' },
+      { key: 'six', label: 'Rolling 6 days (36 in 6)', value: six, limit: 36, unit: 'hrs', status: band(six, 32, 36, true),
+        detail: six >= 36 ? '36.0 reached: next calendar day must be off duty for rest' : fmtHrs(36 - six) + ' hrs before the 36.0 hr trigger' },
+      { key: 'duty', label: 'Duty day (14.0 hr max)', value: dutyHrs, limit: 14, unit: 'hrs', status: dutyHrs === null ? 'green' : band(dutyHrs, 12, 14, false),
+        detail: dutyHrs === null ? 'No duty day started today' : (dutyHrs > 14 ? fmtHrs(dutyHrs - 14) + ' hrs over the 14.0 hr duty limit' : fmtHrs(14 - dutyHrs) + ' hrs of duty remaining' + (act ? ' · on duty since ' + localHM(act.start) : '')) },
+      { key: 'rest', label: 'Rest (10.0 hr min)', value: rest.hours, limit: 10, unit: 'hrs', status: rest.status, detail: rest.label },
+      { key: 'off', label: 'Days off in 14 (2 required)', value: offCount, limit: 2, unit: 'days', status: offCount >= 2 ? 'green' : (tracking && unknown === 0 ? (offCount === 1 ? 'amber' : 'red') : 'amber'),
+        detail: offCount >= 2 ? offCount + ' days off in the last 14 days' : (tracking ? 'Only ' + offCount + ' day' + (offCount === 1 ? '' : 's') + ' off in the last 14 — 2 full days off required' : 'No duty days logged yet — mark days off to track the 2-in-14 rule') }
+    ];
+    var worst = 'green';
+    rules.forEach(function (r) { if (r.status === 'red') worst = 'red'; else if (r.status === 'amber' && worst !== 'red') worst = 'amber'; });
+    return { role: role, today: today, rules: rules, worst: worst, sixDays: sixDays, dayRows: dayRows, active: act, rest: rest, restViolations: restViolations, offCount: offCount };
+  }
+
+  function dutyReadout(d, now) {
+    now = now || Date.now();
+    var s = dutyStore();
+    var end = d.end || now;
+    var dur = hrsBetween(d.start, end);
+    var earliest = end + 10 * 3600000;
+    var M = matocB24(d.role, end);
+    var prevEnd = previousDutyEnd(s, d.start, d.id);
+    var restBefore = prevEnd === null ? null : hrsBetween(prevEnd, d.start);
+    var lines = [];
+    lines.push('FIRE BUG — USFS MATOC B.24 DUTY DAY READOUT');
+    lines.push('Role: ' + d.role + (d.aircraft ? ' · Aircraft: ' + d.aircraft : '') + (d.hitch ? ' · Hitch: ' + d.hitch : ''));
+    lines.push('Duty start: ' + localStamp(d.start));
+    lines.push('Duty end: ' + (d.end ? localStamp(d.end) : 'still on duty'));
+    lines.push('Duty duration: ' + fmtHrs(dur) + ' hr (max 14.0)' + (dur > 14 ? ' — EXCEEDED' : ''));
+    lines.push('Required rest: 10.0 hr');
+    lines.push('Earliest next legal duty start: ' + localStamp(earliest));
+    if (restBefore !== null) lines.push('Rest before this duty: ' + fmtHrs(restBefore) + ' hr' + (restBefore < 10 ? ' — LESS THAN 10.0 HR' : ''));
+    M.rules.forEach(function (r) {
+      var tag = r.status === 'red' ? 'LIMIT' : (r.status === 'amber' ? 'WARNING' : 'OK');
+      var val = r.value === null ? '—' : (r.key === 'off' ? String(r.value) : fmtHrs(r.value));
+      lines.push(r.label + ': ' + val + (r.key === 'off' ? ' / 2' : ' / ' + fmtHrs(r.limit)) + ' — ' + tag + ' · ' + r.detail);
+    });
+    var briefDone = BRIEF_ITEMS.filter(function (b) { return d.brief[b[0]]; }).map(function (b) { return b[1]; });
+    lines.push('Briefing: ' + (briefDone.length ? briefDone.join(', ') : 'none checked') + (d.brief.gar ? ' · GAR/Risk ' + d.brief.gar : ''));
+    if (d.notes) lines.push('Briefing notes: ' + d.notes);
+    lines.push('Weather Brief: ' + (d.wx && d.wx.checked ? 'checked' : 'not checked'));
+    if (d.snags) lines.push('Snags: ' + d.snags);
+    if (d.postNotes) lines.push('Post-flight notes: ' + d.postNotes);
+    lines.push('Overall: ' + (M.worst === 'red' ? 'LIMIT EXCEEDED' : (M.worst === 'amber' ? 'WARNING — APPROACHING LIMIT' : 'COMPLIANT')));
+    return lines.join('\n');
+  }
+
+  function statusWord(st) { return st === 'red' ? 'LIMIT' : (st === 'amber' ? 'WARNING' : 'OK'); }
+  function matocCardsHtml(M, prefix) {
+    return M.rules.map(function (r) {
+      var val = r.value === null ? '—' : (r.key === 'off' ? String(r.value) : fmtHrs(r.value));
+      var lim = r.key === 'off' ? '2' : fmtHrs(r.limit);
+      var pct = r.key === 'off' ? Math.min(100, (offSafe(r.value) / 2) * 100) : (r.value === null ? 0 : Math.max(0, Math.min(100, (r.value / r.limit) * 100)));
+      if (r.key === 'rest' && r.value !== null) pct = Math.max(0, Math.min(100, (r.value / 10) * 100));
+      return '<div class="card limcard dutyb24 ' + r.status + '" data-rule="' + r.key + '"><div class="limtop"><span class="limlabel">' + esc(r.label) + '</span><span class="limstat ' + r.status + '">' + statusWord(r.status) + '</span></div>' +
+        '<div class="limbig"><span id="' + prefix + r.key + '">' + esc(val) + '</span> <small>/ ' + lim + ' ' + r.unit + '</small></div>' +
+        '<div class="limbar"><div class="limfill ' + r.status + '" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+        '<div class="limsub">' + esc(r.detail) + '</div></div>';
+    }).join('');
+  }
+  function offSafe(v) { return v || 0; }
+
+  function roleToggleHtml(role, attr) {
+    return '<div class="dutysegt" role="group" aria-label="Crew role">' +
+      '<button type="button" class="dutyseg' + (role === 'PIC' ? ' active' : '') + '" ' + attr + '="PIC">PIC</button>' +
+      '<button type="button" class="dutyseg' + (role === 'SIC' ? ' active' : '') + '" ' + attr + '="SIC">SIC</button></div>';
+  }
+
+  function renderDuty() {
+    var root = $('dutyRoot');
+    if (!root) return;
+    var s = dutyStore();
+    var act = activeDuty(s);
+    var role = dutyRoleView || (act ? act.role : (s.days.length ? s.days[s.days.length - 1].role : 'PIC'));
+    dutyRoleView = role;
+    var keepAircraft = $('dutyAircraft') ? $('dutyAircraft').value : '';
+    var keepHitch = $('dutyHitch') ? $('dutyHitch').value : '';
+    var html = '';
+    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v35</span></div>';
+
+    if (!act) {
+      html += '<div class="card dutycard" id="dutyStartCard"><h3 class="cardtitle">Start Duty Day</h3>' +
+        '<p class="muted small">Role for this duty day: <b>' + role + '</b>. Pick PIC or SIC above.</p>' +
+        '<label class="field"><span>Aircraft / Tail</span><input type="text" id="dutyAircraft" maxlength="24" placeholder="e.g. N123BH" autocomplete="off"></label>' +
+        '<label class="field"><span>Hitch / Base</span><input type="text" id="dutyHitch" maxlength="40" placeholder="e.g. Helibase / hitch name" autocomplete="off"></label>' +
+        '<button type="button" class="btn primary dutybig" id="dutyStartNowBtn">START DUTY DAY — NOW</button>' +
+        '<button type="button" class="btn dutybig" id="dutyCustomToggleBtn">Custom start time</button>' +
+        '<div class="dutycustom' + (dutyCustomOpen ? '' : ' hidden') + '" id="dutyCustomBox">' +
+        '<label class="field"><span>Duty start</span><input type="datetime-local" id="dutyCustomStart"></label>' +
+        '<button type="button" class="btn primary dutybig" id="dutyStartCustomBtn">START AT CUSTOM TIME</button></div>' +
+        '<button type="button" class="btn dutybig dutyoffbtn" id="dutyMarkOffBtn">MARK TODAY OFF DUTY</button>' +
+        '</div>';
+    } else {
+      var elapsed = hrsBetween(act.start, Date.now());
+      var stageIdx = 0;
+      DUTY_STAGES.forEach(function (st, i) { if (st[0] === act.stage) stageIdx = i; });
+      html += '<div class="card dutycard dutyactive" id="dutyActiveCard">' +
+        '<div class="limtop"><span class="limlabel">ON DUTY · ' + esc(act.role) + '</span><span class="dutyclock" id="dutyElapsed">' + fmtHrs(elapsed) + ' hr</span></div>' +
+        '<div class="dutymeta">Started ' + esc(localStamp(act.start)) + (act.aircraft ? ' · ' + esc(act.aircraft) : '') + (act.hitch ? ' · ' + esc(act.hitch) : '') + '</div>' +
+        '<div class="dutysteps">' + DUTY_STAGES.map(function (st, i) {
+          return '<button type="button" class="dutystep' + (st[0] === act.stage ? ' active' : '') + (i < stageIdx ? ' done' : '') + '" data-dutystage="' + st[0] + '">' + (i + 1) + '<span>' + st[1] + '</span></button>';
+        }).join('') + '</div></div>';
+
+      if (act.stage === 'brief') {
+        html += '<div class="card dutycard" id="dutyBriefCard"><h3 class="cardtitle">Base / USFS Briefing &amp; Risk Assessment</h3><div class="dutytoggles">' +
+          BRIEF_ITEMS.map(function (b) {
+            return '<button type="button" class="dutytoggle' + (act.brief[b[0]] ? ' on' : '') + '" data-brief="' + b[0] + '" aria-pressed="' + (!!act.brief[b[0]]) + '">' + (act.brief[b[0]] ? '✓ ' : '') + esc(b[1]) + '</button>';
+          }).join('') + '</div>' +
+          '<div class="dutygars" role="group" aria-label="GAR risk level"><span class="dutygalbl">GAR / Risk</span>' +
+          ['Low', 'Med', 'High'].map(function (g) {
+            return '<button type="button" class="dutygar gar' + g.toLowerCase() + (act.brief.gar === g ? ' on' : '') + '" data-gar="' + g + '">' + g + '</button>';
+          }).join('') + '</div>' +
+          '<label class="field"><span>Quick notes</span><textarea id="dutyBriefNotes" rows="2" maxlength="400" placeholder="Briefing notes">' + esc(act.notes) + '</textarea></label>' +
+          '<button type="button" class="btn primary dutybig" data-dutynext="wx">BRIEFING DONE → WEATHER</button></div>';
+      } else if (act.stage === 'wx') {
+        html += weatherCardHtml(act);
+      } else if (act.stage === 'pre') {
+        html += '<div class="card dutycard" id="dutyPreCard"><h3 class="cardtitle">Pre-Flight</h3><div class="dutytoggles">' +
+          PRE_ITEMS.map(function (b) {
+            return '<button type="button" class="dutytoggle' + (act.pre[b[0]] ? ' on' : '') + '" data-pre="' + b[0] + '" aria-pressed="' + (!!act.pre[b[0]]) + '">' + (act.pre[b[0]] ? '✓ ' : '') + esc(b[1]) + '</button>';
+          }).join('') + '</div>' +
+          '<div class="dutylinks"><button type="button" class="btn" data-dutygo="history">Open Logbook</button>' +
+          '<button type="button" class="btn" data-dutygo="fuel">Open Flight Ops Checks</button></div>' +
+          '<button type="button" class="btn primary dutybig" data-dutynext="flight">PRE-FLIGHT DONE → FLIGHT OPS</button></div>';
+      } else if (act.stage === 'flight') {
+        html += '<div class="card dutycard" id="dutyFlightCard"><h3 class="cardtitle">Flight Ops</h3>' +
+          '<p class="muted small">450 lb reserve ticker, Hot Refuel vs Shutdown, 4.0 hr / 2-cycle MATOC heads-up, GPS nearest airport / helibase / LZ, auto routes, Mountain time and External Load auto-log all stay on Flight Ops.</p>' +
+          '<button type="button" class="btn primary dutybig" data-dutygo="fuel">OPEN FLIGHT OPS</button>' +
+          '<button type="button" class="btn dutybig" data-dutynext="post">FLIGHT OPS DONE → POST-FLIGHT</button></div>';
+      } else if (act.stage === 'post') {
+        html += '<div class="card dutycard" id="dutyPostCard"><h3 class="cardtitle">Post-Flight</h3><div class="dutytoggles">' +
+          POST_ITEMS.map(function (b) {
+            return '<button type="button" class="dutytoggle' + (act.post[b[0]] ? ' on' : '') + '" data-post="' + b[0] + '" aria-pressed="' + (!!act.post[b[0]]) + '">' + (act.post[b[0]] ? '✓ ' : '') + esc(b[1]) + '</button>';
+          }).join('') + '</div>' +
+          '<label class="field"><span>Snags</span><input type="text" id="dutySnags" maxlength="200" value="' + esc(act.snags) + '" placeholder="Snags / maintenance"></label>' +
+          '<label class="field"><span>Fuel / notes</span><textarea id="dutyPostNotes" rows="2" maxlength="400" placeholder="Fuel, notes">' + esc(act.postNotes) + '</textarea></label>' +
+          '<button type="button" class="btn" data-dutygo="history">Review Logbook</button>' +
+          '<button type="button" class="btn primary dutybig" data-dutynext="end">POST-FLIGHT DONE → END DUTY</button></div>';
+      } else {
+        html += '<div class="card dutycard" id="dutyEndCard"><h3 class="cardtitle">End Duty Day</h3>' +
+          '<p class="muted small">Ends duty now and calculates the 10.0 hr rest and the manager readout.</p>' +
+          '<button type="button" class="btn primary dutybig dutyendbtn" id="dutyEndNowBtn">END DUTY DAY — NOW</button>' +
+          '<label class="field"><span>Or custom end time</span><input type="datetime-local" id="dutyCustomEnd"></label>' +
+          '<button type="button" class="btn dutybig" id="dutyEndCustomBtn">END AT CUSTOM TIME</button></div>';
+      }
+    }
+
+    var M = matocB24(role);
+    html += '<div class="card dutycard"><div class="limtop"><h3 class="cardtitle" style="margin:0">USFS MATOC B.24 · ' + role + '</h3><span class="limstat ' + M.worst + '" id="dutyOverall">' + (M.worst === 'red' ? 'LIMIT EXCEEDED' : (M.worst === 'amber' ? 'WARNING' : 'COMPLIANT')) + '</span></div></div>';
+    html += '<div id="dutyMatocCards">' + matocCardsHtml(M, 'dutyRule_') + '</div>';
+
+    var done = s.days.filter(function (d) { return d.end; }).sort(function (a, b) { return b.end - a.end; });
+    if (done.length) {
+      var last = done[0];
+      html += '<div class="card dutycard" id="dutyReadoutCard"><h3 class="cardtitle">Manager Readout · last duty day</h3>' +
+        '<pre class="dutyreadout" id="dutyReadoutText">' + esc(dutyReadout(last)) + '</pre>' +
+        '<button type="button" class="btn primary dutybig" id="dutyCopyBtn">COPY FOR AVIATION MANAGER / CHIEF PILOT</button>' +
+        '<div class="dutycopystatus muted small" id="dutyCopyStatus"></div></div>';
+      html += '<div class="card dutycard"><h3 class="cardtitle">Duty Day History</h3><div class="dutyhist">' +
+        done.slice(0, 14).map(function (d) {
+          return '<div class="dutyhistrow"><b>' + esc(d.role) + '</b> ' + esc(localStamp(d.start)) + ' → ' + esc(localHM(d.end)) + ' · ' + fmtHrs(hrsBetween(d.start, d.end)) + ' hr' +
+            (d.aircraft ? ' · ' + esc(d.aircraft) : '') + '</div>';
+        }).join('') + '</div></div>';
+    }
+    html += '<div class="card dutycard"><h3 class="cardtitle">Last 14 Days</h3><div class="dutydays">' +
+      M.dayRows.slice().reverse().map(function (r) {
+        return '<span class="dutyday ' + r.kind + '" title="' + esc(r.date) + '">' + esc(shortDate(r.date).split(' ')[1]) + '<small>' + (r.kind === 'off' ? 'OFF' : (r.kind === 'duty' ? 'DUTY' : '?')) + '</small></span>';
+      }).join('') + '</div>' +
+      '<p class="muted small">OFF = marked off, or no duty day and no flight once duty tracking is in use. DUTY = duty day or logged flight.</p></div>';
+    root.innerHTML = html;
+    if ($('dutyAircraft') && keepAircraft) $('dutyAircraft').value = keepAircraft;
+    if ($('dutyHitch') && keepHitch) $('dutyHitch').value = keepHitch;
+    var cai = $('dutyCustomStart');
+    if (cai && !cai.value) {
+      var n = new Date();
+      cai.value = n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()) + 'T' + pad(n.getHours()) + ':' + pad(n.getMinutes());
+    }
+  }
+
+  function startDutyDay(startMs, role) {
+    var s = dutyStore();
+    if (activeDuty(s)) { toast('A duty day is already open'); return null; }
+    if (!isFinite(startMs)) { toast('Enter a valid start time'); return null; }
+    if (startMs > Date.now() + 60000) { toast('Start time cannot be in the future'); return null; }
+    var d = {
+      id: 'DD-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(16).slice(2, 6).toUpperCase(),
+      role: role === 'SIC' ? 'SIC' : 'PIC',
+      start: startMs,
+      end: null,
+      stage: 'brief',
+      aircraft: ($('dutyAircraft') && $('dutyAircraft').value.trim()) || '',
+      hitch: ($('dutyHitch') && $('dutyHitch').value.trim()) || '',
+      brief: {}, pre: {}, post: {}, notes: '', snags: '', postNotes: '',
+      updatedAt: nowISO()
+    };
+    s.days.push(d);
+    var iso = localDateISO(startMs);
+    s.offDays = s.offDays.filter(function (x) { return x !== iso; });
+    saveDutyStore(s);
+    dutyRoleView = d.role;
+    dutyCustomOpen = false;
+    renderDuty();
+    toast('Duty day started · ' + d.role + ' · ' + localHM(startMs));
+    return d;
+  }
+  function endDutyDay(endMs) {
+    var s = dutyStore();
+    var act = activeDuty(s);
+    if (!act) { toast('No duty day is open'); return null; }
+    if (!isFinite(endMs)) { toast('Enter a valid end time'); return null; }
+    if (endMs < act.start) { toast('End time is before duty start'); return null; }
+    act.end = endMs;
+    act.stage = 'end';
+    act.updatedAt = nowISO();
+    saveDutyStore(s);
+    renderDuty();
+    toast('Duty day ended · ' + fmtHrs(hrsBetween(act.start, endMs)) + ' hr');
+    return act;
+  }
+  function parseLocalInput(v) {
+    if (!v) return NaN;
+    var m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!m) return NaN;
+    return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+  }
+  function copyDutyReadout() {
+    var s = dutyStore();
+    var done = s.days.filter(function (d) { return d.end; }).sort(function (a, b) { return b.end - a.end; });
+    if (!done.length) return;
+    var text = dutyReadout(done[0]);
+    var ok = function () { if ($('dutyCopyStatus')) $('dutyCopyStatus').textContent = 'Copied. Paste it to the Aviation Manager / Chief Pilot.'; toast('Readout copied'); };
+    var fallback = function () {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); ok(); } catch (e) { if ($('dutyCopyStatus')) $('dutyCopyStatus').textContent = 'Copy failed — select the readout text and copy it.'; }
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, fallback);
+    else fallback();
+  }
+  function saveDutyNotesFromDom() {
+    var s = dutyStore();
+    var act = activeDuty(s);
+    if (!act) return;
+    var changed = false;
+    if ($('dutyBriefNotes') && act.notes !== $('dutyBriefNotes').value) { act.notes = $('dutyBriefNotes').value; changed = true; }
+    if ($('dutySnags') && act.snags !== $('dutySnags').value) { act.snags = $('dutySnags').value; changed = true; }
+    if ($('dutyPostNotes') && act.postNotes !== $('dutyPostNotes').value) { act.postNotes = $('dutyPostNotes').value; changed = true; }
+    if (changed) { act.updatedAt = nowISO(); saveDutyStore(s); }
+  }
+  function initDuty() {
+    var root = $('dutyRoot');
+    if (!root) return;
+    root.addEventListener('click', function (ev) {
+      var t = ev.target.closest ? ev.target.closest('button') : null;
+      if (!t) return;
+      saveDutyNotesFromDom();
+      var s, act;
+      if (t.dataset.dutyrole) { dutyRoleView = t.dataset.dutyrole; renderDuty(); return; }
+      if (t.id === 'dutyStartNowBtn') { startDutyDay(Date.now(), dutyRoleView || 'PIC'); return; }
+      if (t.id === 'dutyCustomToggleBtn') { dutyCustomOpen = !dutyCustomOpen; renderDuty(); return; }
+      if (t.id === 'dutyStartCustomBtn') { startDutyDay(parseLocalInput($('dutyCustomStart').value), dutyRoleView || 'PIC'); return; }
+      if (t.id === 'dutyMarkOffBtn') {
+        s = dutyStore();
+        var today = todayISO();
+        if (s.offDays.indexOf(today) < 0) s.offDays.push(today);
+        saveDutyStore(s); renderDuty(); toast('Today marked off duty');
+        return;
+      }
+      if (t.dataset.dutystage || t.dataset.dutynext) {
+        s = dutyStore(); act = activeDuty(s);
+        if (!act) return;
+        act.stage = t.dataset.dutystage || t.dataset.dutynext;
+        act.updatedAt = nowISO();
+        saveDutyStore(s); renderDuty();
+        return;
+      }
+      if (t.dataset.brief || t.dataset.pre || t.dataset.post) {
+        s = dutyStore(); act = activeDuty(s);
+        if (!act) return;
+        var bag = t.dataset.brief ? act.brief : (t.dataset.pre ? act.pre : act.post);
+        var key = t.dataset.brief || t.dataset.pre || t.dataset.post;
+        bag[key] = !bag[key];
+        saveDutyStore(s); renderDuty();
+        return;
+      }
+      if (t.dataset.gar) {
+        s = dutyStore(); act = activeDuty(s);
+        if (!act) return;
+        act.brief.gar = act.brief.gar === t.dataset.gar ? '' : t.dataset.gar;
+        saveDutyStore(s); renderDuty();
+        return;
+      }
+      if (t.dataset.dutygo) { showView(t.dataset.dutygo); return; }
+      if (t.id === 'dutyEndNowBtn') { endDutyDay(Date.now()); return; }
+      if (t.id === 'dutyEndCustomBtn') { endDutyDay(parseLocalInput($('dutyCustomEnd').value)); return; }
+      if (t.id === 'dutyCopyBtn') { copyDutyReadout(); return; }
+      if (t.id === 'wxRefreshBtn') { saveWxManualFromDom(); refreshWeather(true); return; }
+      if (t.id === 'wxCheckBtn') {
+        s = dutyStore(); act = activeDuty(s);
+        if (!act) return;
+        act.wx = act.wx || {};
+        act.wx.checked = !act.wx.checked;
+        act.updatedAt = nowISO();
+        saveDutyStore(s); renderDuty();
+        return;
+      }
+    });
+    root.addEventListener('change', function (ev) {
+      saveDutyNotesFromDom();
+      if (ev.target && ev.target.closest && ev.target.closest('#dutyWeatherCard')) { saveWxManualFromDom(); renderDuty(); }
+    });
+    if (!dutyTimer) dutyTimer = setInterval(function () {
+      if (state.view !== 'duty') return;
+      var act = activeDuty();
+      if (act && $('dutyElapsed')) $('dutyElapsed').textContent = fmtHrs(hrsBetween(act.start, Date.now())) + ' hr';
+    }, 30000);
+  }
+
+  function mergeDutyBackup(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return 0;
+    var incoming = data.dutyDays;
+    if (!incoming) return 0;
+    var s = dutyStore();
+    var days = Array.isArray(incoming) ? incoming : (incoming.days || []);
+    var n = 0;
+    days.forEach(function (d) {
+      if (!d || !d.id) return;
+      var idx = -1;
+      s.days.forEach(function (x, i) { if (x.id === d.id) idx = i; });
+      if (idx >= 0) {
+        if ((d.updatedAt || '') >= (s.days[idx].updatedAt || '')) s.days[idx] = d;
+      } else s.days.push(d);
+      n++;
+    });
+    var offs = Array.isArray(incoming) ? (data.offDays || []) : (incoming.offDays || []);
+    offs.forEach(function (x) { if (s.offDays.indexOf(x) < 0) s.offDays.push(x); });
+    saveDutyStore(s);
+    if (data.weather && typeof data.weather === 'object') {
+      var cur = wxStore();
+      if (!cur.fetchedAt || (data.weather.fetchedAt || 0) >= cur.fetchedAt) { data.weather.manual = data.weather.manual || cur.manual || {}; saveWx(data.weather); }
+    }
+    return n;
+  }
+
+  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, gpsParse: function (s, o) { return window.GpsConvert.parse(s, o); }, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook, matocB24: matocB24, densityAltitude: densityAltitude, wxLocation: wxLocation, wxStore: wxStore, dutyReadout: dutyReadout, dutyStore: dutyStore, startDutyDay: startDutyDay, endDutyDay: endDutyDay, airportByIcao: airportByIcao, findNearestAirports: findNearestAirports, classifyFix: classifyFix, apList: apList, srcBadgeText: srcBadgeText };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
