@@ -288,6 +288,36 @@
         <div class="ckrow" data-ck="runup" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Run-Up</span></div>
         <div class="ckrow" data-ck="following" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Flight Following</span></div>
       </div>
+      <div class="missionchecks premission" id="preMissionChecks">
+        <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
+        <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
+      </div>
+    </div>
+
+    <!-- Start Flight / Live Flight Timer (v26) -->
+    <div class="card flighttimercard" id="flightTimerCard">
+      <div class="ftidle" id="ftIdle">
+        <button type="button" class="btn ftstart" id="ftStartBtn">START FLIGHT</button>
+      </div>
+      <div class="ftrunning hidden" id="ftRunning">
+        <div class="fthead"><span class="ftlabel">FLIGHT TIMER</span><span class="ftlive" id="ftLiveTag">LIVE</span></div>
+        <div class="fttally" id="ftTally">0m 00s</div>
+        <div class="ftmeta">
+          <span class="fthrs" id="ftHrs">0.0 hrs</span>
+          <span class="ftwheels" id="ftWheels">Wheels Up --:-- LCL</span>
+        </div>
+        <div class="ftactions">
+          <button type="button" class="btn ftend" id="ftEndBtn">End Flight</button>
+          <button type="button" class="btn ftreset" id="ftResetBtn">Reset</button>
+        </div>
+      </div>
+      <div class="ftstopped hidden" id="ftStopped">
+        <div class="ftdone" id="ftDone">Flight Complete</div>
+        <div class="ftactions">
+          <button type="button" class="btn ftresume" id="ftResumeBtn">Resume</button>
+          <button type="button" class="btn ftnew" id="ftNewBtn">New Flight</button>
+        </div>
+      </div>
     </div>
 
     <!-- PHASE 2: IN-FLIGHT -->
@@ -383,7 +413,7 @@
         <button type="button" class="btn pickmanage" id="fireManageBtn" aria-label="Manage saved fires">Manage</button>
       </div>
       <div class="pickedit hidden" id="fireAddRow">
-        <input type="text" id="fireNewInput" placeholder="New fire name, e.g. Phelan Fire" autocomplete="off" aria-label="New fire name">
+        <input type="text" id="fireNewInput" placeholder="Fire name, e.g. Phelan (adds &quot;Fire&quot;)" autocomplete="off" aria-label="New fire name">
         <div class="btnrow"><button type="button" class="btn primary" id="fireSaveBtn">Save Fire</button><button type="button" class="btn" id="fireCancelBtn">Cancel</button></div>
       </div>
       <div class="picklist hidden" id="fireManageList"></div>
@@ -399,10 +429,6 @@
       </div>
       <div class="picklist hidden" id="siteManageList"></div>
       <p class="muted small" id="dipGpsMsg"></p>
-      <div class="missionchecks">
-        <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
-        <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
-      </div>
       <div class="dipcountrow">
         <div class="dipcount" id="dipCount">0</div>
         <div class="dipcountlbl">Dips &amp; Drops &middot; <span id="dipHookCount">0</span> hooks</div>

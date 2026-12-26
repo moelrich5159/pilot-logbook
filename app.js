@@ -206,7 +206,7 @@
     if (v === 'totals') renderTotals();
     if (v === 'backup') renderBackup();
     if (v === 'limits') renderLimits();
-    if (v === 'fuel') { renderFuel(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsTiles(); renderOpsPreview(); }
+    if (v === 'fuel') { renderFuel(); renderFlightTimer(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsTiles(); renderOpsPreview(); }
     if (v === 'log' && !state.editingId && $('fHobbsEnd').value === '') prefillFormHobbs();
     if (v === 'log' && typeof refreshQuickBtns === 'function') refreshQuickBtns();
     window.scrollTo(0, 0);
@@ -1502,6 +1502,125 @@
       return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>';
     }).join('') + '</tbody>';
   }
+
+  // ======================= Start Flight / Live Flight Timer (v26) =======================
+  // hlog.flightTimer.v1 = { running, startTime, endTime }. Epoch ms, so screen lock and reloads keep the tally.
+  // Saved through load()/save(), so ?demo=1 stores it under the demo. prefix.
+  var FLIGHT_TIMER_LS = 'hlog.flightTimer.v1';
+  function flightTimerState() {
+    var t = load(FLIGHT_TIMER_LS, null) || {};
+    return {
+      running: !!t.running,
+      startTime: +t.startTime || null,
+      endTime: +t.endTime || null
+    };
+  }
+  function saveFlightTimer(t) {
+    save(FLIGHT_TIMER_LS, {
+      running: !!t.running,
+      startTime: t.startTime || null,
+      endTime: t.endTime || null
+    });
+  }
+  // Wheels-Up time when Start Flight was used; otherwise the older Start Fuel clock.
+  function effectiveFlightStartTime() {
+    var t = flightTimerState();
+    if (t.startTime) return t.startTime;
+    var f = fuelState();
+    return f.startTime || 0;
+  }
+  function effectiveFlightElapsedMs() {
+    var t = flightTimerState();
+    if (t.startTime) {
+      var end = (!t.running && t.endTime) ? t.endTime : Date.now();
+      return Math.max(0, end - t.startTime);
+    }
+    return elapsedMs();
+  }
+  function flightTallyText(ms) {
+    var s = Math.floor(Math.max(0, ms) / 1000);
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var sec = s % 60;
+    if (h > 0) return h + 'h ' + pad(m) + 'm ' + pad(sec) + 's';
+    return m + 'm ' + pad(sec) + 's';
+  }
+  function flightDoneText(ms) {
+    var mins = Math.floor(Math.max(0, ms) / 60000);
+    var h = Math.floor(mins / 60);
+    var m = mins % 60;
+    if (h > 0) return h + 'h ' + pad(m) + 'm';
+    return m + 'm';
+  }
+  function flightHrsText(ms) {
+    return (Math.round((Math.max(0, ms) / 3600000) * 10) / 10).toFixed(1) + ' hrs';
+  }
+  function renderFlightTimer() {
+    if (!$('flightTimerCard')) return;
+    var t = flightTimerState();
+    var idle = !t.startTime;
+    var stopped = !!t.startTime && !t.running && !!t.endTime;
+    var running = !!t.startTime && !stopped;
+    $('ftIdle').classList.toggle('hidden', !idle);
+    $('ftRunning').classList.toggle('hidden', !running);
+    $('ftStopped').classList.toggle('hidden', !stopped);
+    if (running) {
+      var ms = Math.max(0, Date.now() - t.startTime);
+      $('ftTally').textContent = flightTallyText(ms);
+      $('ftHrs').textContent = flightHrsText(ms);
+      $('ftWheels').textContent = 'Wheels Up ' + clockHM(t.startTime) + ' LCL';
+    } else if (stopped) {
+      var done = Math.max(0, t.endTime - t.startTime);
+      $('ftDone').textContent = 'Flight Complete \u00b7 ' + flightDoneText(done) + ' (' + flightHrsText(done) + ') \u00b7 Wheels Up ' + clockHM(t.startTime) + ' \u2192 Down ' + clockHM(t.endTime) + ' LCL';
+    }
+  }
+  function startFlightTimer() {
+    var now = Date.now();
+    saveFlightTimer({ running: true, startTime: now, endTime: null });
+    var f = fuelState();
+    if (f.start !== '') {
+      f.startTime = now;
+      if (f.checkTime && f.checkTime < now) { f.checkTime = 0; f.current = ''; }
+      saveFuel(f);
+    }
+    renderFlightTimer();
+    renderFuel();
+    if (IS_DEMO) renderDemoStatus();
+    toast('Flight started \u00b7 Wheels Up ' + clockHM(now) + ' LCL');
+  }
+  function endFlightTimer() {
+    var t = flightTimerState();
+    if (!t.startTime || !t.running) return;
+    t.running = false;
+    t.endTime = Date.now();
+    saveFlightTimer(t);
+    renderFlightTimer();
+    toast('Flight ended \u00b7 ' + flightDoneText(t.endTime - t.startTime));
+  }
+  function resumeFlightTimer() {
+    var t = flightTimerState();
+    if (!t.startTime) return;
+    t.running = true;
+    t.endTime = null;
+    saveFlightTimer(t);
+    renderFlightTimer();
+    toast('Flight timer resumed');
+  }
+  function resetFlightTimer(silent) {
+    saveFlightTimer({ running: false, startTime: null, endTime: null });
+    renderFlightTimer();
+    if (!silent) toast('Flight timer reset \u00b7 tap START FLIGHT');
+  }
+  function initFlightTimer() {
+    if (!$('flightTimerCard')) return;
+    $('ftStartBtn').addEventListener('click', startFlightTimer);
+    $('ftEndBtn').addEventListener('click', endFlightTimer);
+    $('ftResetBtn').addEventListener('click', function () { resetFlightTimer(false); });
+    $('ftResumeBtn').addEventListener('click', resumeFlightTimer);
+    $('ftNewBtn').addEventListener('click', function () { resetFlightTimer(false); });
+    renderFlightTimer();
+  }
+
   // ======================= Instant Fuel Check (internal UTC clock) =======================
   // hlog.fuelCheck.v2 = { start, startTime, current, checkTime, reserve }
   // startTime / checkTime are Date.now() epoch ms (UTC), so screen lock and time-zone changes never skew elapsed time.
@@ -1563,6 +1682,7 @@
     fuelTick = setInterval(function () {
       if (state.view !== 'fuel') return;
       renderFuel();
+      renderFlightTimer();
     }, 1000);
   }
   function renderFuelTiles() {
@@ -1623,7 +1743,7 @@
     var f = fuelState();
     f.start = v;
     // First SET starts the clock. Correcting Start Fuel later keeps the original clock; Refuel / Reset starts a new cycle.
-    if (!f.startTime) f.startTime = Date.now();
+    if (!f.startTime) f.startTime = effectiveFlightStartTime() || Date.now();
     saveFuel(f); renderFuel();
   }
   function setCurrentFuel(v) {
@@ -1638,9 +1758,9 @@
     saveFuel(f); renderFuel();
   }
   function useElapsedForRtb() {
-    var f = fuelState();
-    if (!f.startTime) { toast('Set START FUEL first'); return false; }
-    var m = Math.max(1, Math.round(elapsedMs(f) / 60000));
+    var start = effectiveFlightStartTime();
+    if (!start) { toast('Tap START FLIGHT first'); return false; }
+    var m = Math.max(1, Math.round(effectiveFlightElapsedMs() / 60000));
     setRtbMin(String(m));
     toast('RTB time = elapsed ' + m + ' min');
     return true;
@@ -1739,7 +1859,7 @@
     $('fbRefuelBtn').addEventListener('click', refuelReset);
     if ($('fbRtbElapsedBtn')) $('fbRtbElapsedBtn').addEventListener('click', useElapsedForRtb);
     if ($('kpElapsedBtn')) $('kpElapsedBtn').addEventListener('click', function () { if (useElapsedForRtb()) closeKeypad(); });
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) renderFuel(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { renderFuel(); renderFlightTimer(); } });
     renderFuel();
   }
 
@@ -1769,7 +1889,7 @@
     if (eb) {
       eb.classList.toggle('hidden', field !== 'rtb');
       var fst = fuelState();
-      $('kpElapsedVal').textContent = fst.startTime ? '(' + Math.max(1, Math.round(elapsedMs(fst) / 60000)) + ' MIN)' : '';
+      $('kpElapsedVal').textContent = effectiveFlightStartTime() ? '(' + Math.max(1, Math.round(effectiveFlightElapsedMs() / 60000)) + ' MIN)' : '';
     }
     kp.buf = v === '' || v === undefined ? '' : String(v);
     $('kpLabel').textContent = def.label;
@@ -1914,6 +2034,17 @@
     var l = pickList(kind);
     var hit = pickFind(l, name);
     if (hit) return hit;
+    // v26: Fire Name only — typing "Phelan" saves as "Phelan Fire". An already-saved name
+    // (e.g. "Dragon Bravo") is returned above unchanged, so selecting it never renames it.
+    if (kind === 'fire') {
+      name = name.replace(/\s+/g, ' ');
+      if (!/\bfire$/i.test(name)) {
+        var withFire = name + ' Fire';
+        var hit2 = pickFind(l, withFire);
+        if (hit2) return hit2;
+        name = withFire;
+      }
+    }
     l.push(name); save(PICKS[kind].ls, l);
     return name;
   }
@@ -1962,8 +2093,9 @@
     var P = PICKS[kind];
     var v = $(P.input).value.trim();
     if (!v) { toast('Type a ' + P.noun + ' name'); return; }
-    var existed = !!pickFind(pickList(kind), v);
+    var before = pickList(kind);
     pickSelect(kind, v);
+    var existed = pickList(kind).length === before.length;
     closePickAdd(kind);
     toast((existed ? 'Selected ' : 'Saved ') + P.noun + ': ' + pickCurrent(kind));
   }
@@ -2370,10 +2502,12 @@
     sortEntries(); persistEntries();
     rememberTail(e.tail, true);
     clearOpsSortieAfterLog(e);
+    resetFlightTimer(true);
     rollTailHobbs(e.tail, e.endHobbs);
     if (!state.editingId) { renderTailSelect(state.lastTail || undefined); prefillFormHobbs(); }
     updateSyncPill();
     var msg = 'Flight logged · ' + fmt(e.totalHrs) + ' hrs ' + [e.aircraftType, e.tail].filter(Boolean).join(' ') + ' · next Start Hobbs ' + hobbsStr(savedHobbs(e.tail));
+    msg += ' · flight timer reset for next sortie';
     if (syncConfigured() && state.settings.autoSync && navigator.onLine) { msg += ' · syncing…'; syncPending(true); }
     else msg += syncConfigured() ? ' · pending sync' : ' · saved on this device';
     toast(msg, { label: 'View / Edit in Logbook', fn: function () { showView('history'); openModal(e.id); } });
@@ -2586,7 +2720,8 @@
       if (row) row.classList.toggle('hidden', !!c.done[it.id]);
     });
     var pre = ckDoneCount(c, 'pre'), post = ckDoneCount(c, 'post'), all = pre + post;
-    $('preflightCard').classList.toggle('hidden', pre === 7);
+    // v26: keep Phase 1 visible after the checklist items disappear so Long Line / Bucket and Tanked stay reachable.
+    $('preflightCard').classList.remove('hidden');
     $('postflightCard').classList.toggle('hidden', post === 5);
     $('preCount').textContent = pre + ' / 7';
     $('postCount').textContent = post + ' / 5';
@@ -2668,6 +2803,7 @@
     $('spAddBtn').addEventListener('click', function () { splitRows.push(newSplitRow('Fire')); renderSplitRows(); });
     $('spSaveBtn').addEventListener('click', saveSplit);
     initFuel();
+    initFlightTimer();
     initDip();
     initOps();
     initKeypad();
@@ -2869,10 +3005,12 @@
     var now = Date.now();
     if (f.start === '') f.start = '2000';
     f.startTime = now - Math.round(m * 60000);
+    saveFlightTimer({ running: true, startTime: f.startTime, endTime: null });
     // If a Current Fuel check already exists, re-stamp it to "now" so the burn interval equals the simulated elapsed time.
     if (f.checkTime && f.current !== '') f.checkTime = now;
     saveFuel(f);
     renderFuel();
+    renderFlightTimer();
     renderDemoStatus();
     toast('Demo elapsed set to ' + (Math.round(m * 10) / 10) + ' min');
   }
@@ -2899,8 +3037,8 @@
         if (!b) return;
         if (b.hasAttribute('data-demo-min')) demoSetElapsed(b.getAttribute('data-demo-min'));
         else {
-          var f = fuelState();
-          var cur = f.startTime ? Math.round(elapsedMs(f) / 60000) : 0;
+          var eff = effectiveFlightStartTime();
+          var cur = eff ? Math.round(effectiveFlightElapsedMs() / 60000) : 0;
           demoSetElapsed(cur + (+b.getAttribute('data-demo-add') || 0));
         }
       });
