@@ -1,4 +1,4 @@
-const CACHE = 'helicopter-logbook-v37.5';
+const CACHE = 'helicopter-logbook-v37.6';
 const ASSETS = [
   './', './index.html', './styles.css', './radio-preset.js', './app.js',
   './wx-pro.js', './base-map.js', './crew-sim.js',

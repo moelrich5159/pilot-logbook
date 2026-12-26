@@ -3467,6 +3467,7 @@
   var CK_LS = 'hlog.opsChecklist.v1';
   var preChecklistExpanded = false;
   var CK_ITEMS = [
+    { id: 'wxnotams', label: 'Weather / NOTAMs', phase: 'pre' },
     { id: 'logbook', label: 'Logbook', phase: 'pre' },
     { id: 'wb', label: 'Weight and Balance', phase: 'pre' },
     { id: 'loadcalc', label: 'Performance Planning / Interagency Load Calc (OAS-67)', phase: 'pre' },
