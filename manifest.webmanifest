@@ -1,6 +1,6 @@
 {
-  "name": "Helicopter Digital Logbook",
-  "short_name": "Logbook",
+  "name": "Fire Bug",
+  "short_name": "Fire Bug",
   "description": "Offline-capable helicopter pilot logbook with Google Sheets backup, CSV/JSON export and printable FAA-style pages.",
   "start_url": "./",
   "scope": "./",

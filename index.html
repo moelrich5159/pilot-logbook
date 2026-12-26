@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Helicopter Digital Logbook</title>
+<title>Fire Bug</title>
 <meta name="description" content="Offline-capable helicopter pilot logbook with Google Sheets backup, CSV/JSON export and printable FAA-style logbook pages.">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png?v=2">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Logbook">
+<meta name="apple-mobile-web-app-title" content="Fire Bug">
 <meta name="theme-color" content="#060c18">
 <link rel="stylesheet" href="./styles.css">
 </head>
@@ -27,7 +27,7 @@
   <div class="toprow">
     <img src="./icon-192.png?v=2" alt="" class="logo" width="40" height="40">
     <div class="brand">
-      <h1>Helicopter Digital Logbook</h1>
+      <h1>Fire Bug</h1>
       <div class="sub" id="headerSub">Offline-ready · backed up to Google Sheets</div>
     </div>
     <span class="syncpill" id="syncPill" title="Sync status">Local</span>
@@ -46,10 +46,6 @@
       <span class="hudlbl">BUG OUT</span>
       <span class="hudval" id="hudBugOutVal">&mdash;</span>
       <span class="hudcd hidden" id="hudBugOutCd"></span>
-    </div>
-    <div class="hudctrls">
-      <button type="button" class="hudbtn hudalarmbtn" id="hudAlarmBtn" aria-label="Set cockpit timer alarm">+ Alarm</button>
-      <button type="button" class="hudbtn hudmutebtn" id="hudMuteBtn" aria-label="Toggle alert sound" title="Toggle alert sound">&#128266;</button>
     </div>
   </div>
 </div>
@@ -451,7 +447,7 @@
       </div>
       <div class="fuelpair">
         <div class="fout reserve" id="fbReserveBox">
-          <div class="l">Time to Reserve</div>
+          <div class="l">Time to 450 lbs</div>
           <div class="v" id="fbToReserve">&mdash;</div>
           <div class="u" id="fbReserveNote">to reserve</div>
         </div>
@@ -465,7 +461,7 @@
       <p class="fuelmsg" id="fbMsg">Tap START FUEL to begin.</p>
       <!-- Air Attack / RTB: Bingo Fuel, Time On Station, Bug-Out -->
       <div class="rtbstrip" id="rtbStrip">
-        <div class="rtbhead"><span class="rtbtitle">Air Attack / RTB</span><span class="rtbtag" id="fbReserveTag">30m reserve</span></div>
+        <div class="rtbhead"><span class="rtbtitle">Air Attack / RTB</span><span class="rtbtag" id="fbReserveTag">450 lb reserve</span></div>
         <div class="rtbinrow">
           <button type="button" class="fueltile rtbtile" id="fbRtbTile" data-kp="rtb" aria-label="RTB / Time to Fire (min)">
             <span class="tl">RTB / Time to Fire</span>

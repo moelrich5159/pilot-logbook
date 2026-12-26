@@ -1013,3 +1013,6 @@ body:not(.dark) .firestrip.set .firestriplbl{color:#000}
 #entryModal .modalactions .btn.confirming{background:#dc2626;border-color:#dc2626;color:#fff;font-weight:900;animation:delArm .9s ease-in-out infinite alternate}
 @keyframes delArm{from{box-shadow:0 0 0 0 rgba(220,38,38,.7)}to{box-shadow:0 0 0 4px rgba(220,38,38,.25)}}
 body:not(.dark) #entryModal .modalactions .btn.confirming{background:#dc2626;border-color:#000;color:#fff}
+.lzcode{font-size:1.05rem!important;letter-spacing:0!important}
+.icaorow .lzname{min-height:40px;font-size:.95rem;margin-top:4px}
+.icaorow.lzrow{border-style:dashed}

@@ -127,7 +127,32 @@
   function persistSettings() { save(LS.settings, state.settings); }
 
   // v33: ICAO airports + fuel stops (stored on the device; fuel is appended to Remarks when syncing to the sheet).
-  function normIcao(v) { v = String(v || '').trim().toUpperCase(); return /^[A-Z0-9]{3,4}$/.test(v) ? v : ''; }
+  // v33: place codes are ICAO airports, or an off-airport LZ label ("LZ" = Off-Airport LZ, "LZ:<name>" = custom helibase / LZ name).
+  var LZ_CODE = 'LZ';
+  var LZ_RADIUS_NM = 3;
+  function normIcao(v) {
+    v = String(v || '').trim();
+    if (/^lz(:.*)?$/i.test(v)) { var nm = v.indexOf(':') >= 0 ? v.slice(v.indexOf(':') + 1).trim().slice(0, 40) : ''; return nm ? 'LZ:' + nm : 'LZ'; }
+    if (/^off-airport lz$/i.test(v)) return 'LZ';
+    v = v.toUpperCase();
+    return /^[A-Z0-9]{3,4}$/.test(v) ? v : '';
+  }
+  function isLz(code) { return /^LZ(:|$)/.test(String(code || '')); }
+  function placeLabel(code) {
+    code = String(code || '');
+    if (code === 'LZ') return 'Off-Airport LZ';
+    if (code.indexOf('LZ:') === 0) return code.slice(3);
+    return code;
+  }
+  // Classify a GPS fix: within 3 NM of an ICAO airport -> that airport; otherwise an off-airport LZ.
+  function classifyFix(lat, lon) {
+    var near = findNearestAirports(lat, lon, 1)[0];
+    if (!near) return null;
+    var nm = near.nm;
+    var nmTxt = (nm < 10 ? nm.toFixed(1) : Math.round(nm)) + ' NM';
+    if (nm <= LZ_RADIUS_NM) return { code: near.airport.icao, near: near, off: false, ref: '' };
+    return { code: LZ_CODE, near: near, off: true, ref: 'Off-Airport LZ (' + nmTxt + ' from ' + near.airport.icao + ')' };
+  }
   function normFuelStops(list) {
     if (typeof list === 'string') { try { list = JSON.parse(list); } catch (x) { list = []; } }
     if (!Array.isArray(list)) return [];
@@ -137,7 +162,7 @@
       return { gallons: Math.round(num(f.gallons) * 10) / 10, source: src, icao: normIcao(f.icao), time: f.time ? String(f.time) : '' };
     }).filter(function (f) { return f.gallons > 0; });
   }
-  function fuelStopText(f) { return f.gallons.toLocaleString() + ' gal ' + f.source + (f.icao ? ' @ ' + f.icao : ''); }
+  function fuelStopText(f) { return f.gallons.toLocaleString() + ' gal ' + f.source + (f.icao ? ' @ ' + placeLabel(f.icao) : ''); }
   function fuelStopsText(list) { return (list && list.length) ? 'Fuel: ' + list.map(fuelStopText).join('; ') : ''; }
   function fuelStopsGallons(list) { return Math.round((list || []).reduce(function (a, f) { return a + (f.gallons || 0); }, 0) * 10) / 10; }
   // Pull: the sheet only keeps Remarks, so rebuild fuel stops from "Fuel: 185 gal Company @ KBOI; ...".
@@ -790,7 +815,7 @@
     var sites = entryDipSites(e);
     if (sites && !/^unnamed dip site$/i.test(sites)) rows.push(['Dip Site', sites]);
     if (e.fuelBurnRate) rows.push(['Fuel Burn', e.fuelBurnRate.toLocaleString() + ' lbs/hr']);
-    if (e.depIcao || e.arrIcao) rows.push(['Airports', [e.depIcao, e.arrIcao].filter(Boolean).join(' \u2192 ')]);
+    if (e.depIcao || e.arrIcao) rows.push(['Airports', [e.depIcao, e.arrIcao].filter(Boolean).map(placeLabel).join(' \u2192 ')]);
     if (e.altitudeFt) rows.push(['Altitude', e.altitudeFt.toLocaleString() + ' ft']);
     if (e.dayLdg > 0 || e.nightLdg > 0) rows.push(['Landings', [e.dayLdg > 0 ? e.dayLdg + ' Day' : '', e.nightLdg > 0 ? e.nightLdg + ' Night' : ''].filter(Boolean).join(' \u00b7 ')]);
     if (e.fuelStops && e.fuelStops.length) rows.push(['Fuel', e.fuelStops.map(fuelStopText).join(' \u00b7 ') + (e.fuelStops.length > 1 ? ' \u00b7 Total ' + fuelStopsGallons(e.fuelStops).toLocaleString() + ' gal' : ''), 'wide']);
@@ -1978,11 +2003,11 @@
     if (out.burned === 0) { out.msg = 'No fuel burned yet between Start Fuel and Current Fuel.'; return out; }
     if (mins < 1) { out.msg = 'Less than 1 minute since Start Fuel \u2014 check again shortly.'; return out; }
     out.rate = out.burned / (mins / 60);
-    // v17: 30-minute landing reserve (Matt's safe margin over the USFS 20-min VFR reserve), never below the 400 lb company minimum.
+    // v33: true 450 lb reserve floor. Usable fuel = current fuel - 450 lbs.
     out.companyFloor = DEFAULT_COMPANY_MIN_FUEL_LBS;
-    out.timeReserveLbs = Math.ceil((DEFAULT_RESERVE_MINUTES / 60) * out.rate - 1e-9);
-    out.reserve = Math.max(DEFAULT_COMPANY_MIN_FUEL_LBS, out.timeReserveLbs);
-    out.floorGoverns = DEFAULT_COMPANY_MIN_FUEL_LBS > out.timeReserveLbs;
+    out.timeReserveLbs = RESERVE_LBS;
+    out.reserve = RESERVE_LBS;
+    out.floorGoverns = true;
     // Live countdown: subtract time passed since the last check.
     var sinceCheckHrs = Math.max(0, Date.now() - f.checkTime) / 3600000;
     out.endure = cur / out.rate - sinceCheckHrs;
@@ -2046,7 +2071,7 @@
     set('fbRateMin', 'lbs/hr \u00b7 ' + (Math.round(c.rate / 60 * 10) / 10).toFixed(1) + ' lbs/min');
     set('fbEndure', c.endure <= 0 ? '0h 00m' : hm(c.endure));
     set('fbToReserve', c.toRes <= 0 ? '0h 00m' : hm(c.toRes));
-    set('fbReserveNote', (c.floorGoverns ? DEFAULT_COMPANY_MIN_FUEL_LBS.toLocaleString() + ' lbs min' : DEFAULT_RESERVE_MINUTES + 'm reserve = ' + Math.round(c.reserve).toLocaleString() + ' lbs'));
+    set('fbReserveNote', '450 lb reserve \u00b7 live');
     renderRtb(c);
     if (c.toRes <= 0 || c.toRes < 10 / 60) box.classList.add('st-red');
     else if (c.toRes < 0.5) box.classList.add('st-amber');
@@ -2090,9 +2115,9 @@
   // ======================= Air Attack / RTB: Bingo Fuel, On Station, Bug-Out (v16) =======================
   // USFS MATOC B.15(b)(14), p. 61 requires the 14 CFR 91 VFR 20-minute reserve. Matt plans to land with 30 minutes
   // as a safe margin, and never below the 400 lb company minimum fuel. Both are constants so they are easy to change.
-  var DEFAULT_RESERVE_MINUTES = 30;
-  var DEFAULT_COMPANY_MIN_FUEL_LBS = 400;
-  var RESERVE_LABEL = DEFAULT_RESERVE_MINUTES + 'm reserve \u00b7 ' + DEFAULT_COMPANY_MIN_FUEL_LBS + ' lbs min';
+  var RESERVE_LBS = 450;
+  var DEFAULT_COMPANY_MIN_FUEL_LBS = RESERVE_LBS;
+  var RESERVE_LABEL = '450 lb reserve';
   function stationFmt(mins) {
     var m = Math.round(mins);
     if (m < 60) return m + 'm';
@@ -2116,7 +2141,17 @@
     out.effectiveReserveLbs = c.reserve;
     out.floorGoverns = c.floorGoverns;
     out.liveCurrentLbs = Math.max(0, c.cur - (Math.max(0, now - f.checkTime) / 3600000) * rate);
-    if (!out.rtbSet) return out;
+    // v33: with no RTB time set, Bug-Out = the live moment fuel reaches the 450 lb reserve.
+    if (!out.rtbSet) {
+      out.rtbMin = 0;
+      out.rtbFuelLbs = 0;
+      out.bingoFuelLbs = out.effectiveReserveLbs;
+      out.timeOnStationMin = Math.max(0, ((out.liveCurrentLbs - out.bingoFuelLbs) / rate) * 60);
+      out.bugOutTs = now + out.timeOnStationMin * 60000;
+      out.reserveOnly = true;
+      out.ready = true;
+      return out;
+    }
     out.rtbMin = Math.max(0, numOrNaN(f.rtbMin) || 0);
     out.rtbFuelLbs = Math.ceil((out.rtbMin / 60) * rate - 1e-9);
     out.bingoFuelLbs = out.effectiveReserveLbs + out.rtbFuelLbs;
@@ -2132,15 +2167,19 @@
     var box = $('fbStationBox');
     box.classList.remove('st-green', 'st-amber', 'st-red');
     $('fbBingoBox').classList.remove('bingo-now');
-    if (c.ok) tag.textContent = r.floorGoverns ? (DEFAULT_COMPANY_MIN_FUEL_LBS.toLocaleString() + ' lbs min \u00b7 ' + DEFAULT_RESERVE_MINUTES + 'm rsv') : (DEFAULT_RESERVE_MINUTES + 'm reserve = ' + r.timeReserveLbs.toLocaleString() + ' lbs');
-    else tag.textContent = RESERVE_LABEL;
-    if (!r.ready) {
+    tag.textContent = RESERVE_LABEL;
+    if (!r.ready || r.reserveOnly) {
       $('fbBingo').textContent = '\u2014';
       $('fbBingoNote').textContent = c.ok && !r.rtbSet ? 'set RTB time' : 'lbs';
       $('fbStation').textContent = '\u2014';
       $('fbStationNote').textContent = 'time left';
+      if (r.reserveOnly) {
+        $('fbBugOut').textContent = clockHM(r.bugOutTs);
+        $('fbBugOutNote').textContent = r.timeOnStationMin <= 0 ? 'AT 450 lbs' : 'LCL \u00b7 to 450 lbs';
+      } else {
       $('fbBugOut').textContent = '\u2014';
       $('fbBugOutNote').textContent = 'LCL';
+      }
       return;
     }
     $('fbBingo').textContent = r.bingoFuelLbs.toLocaleString();
@@ -4388,7 +4427,7 @@
         triggerCockpitAlert({
           badge: 'BINGO FUEL / RTB',
           title: 'BUG OUT NOW \u2014 RTB',
-          reason: 'Zero time on station remaining. Turn for base now to land with 30m reserve.',
+          reason: r.reserveOnly ? 'Fuel is at the 450 lb reserve. Land now.' : 'Zero time on station remaining. Turn for base now to land with the 450 lb reserve.',
           urgent: true
         });
       } else if (minsLeft <= 5 && !st.bug5) {
@@ -4396,7 +4435,7 @@
         triggerCockpitAlert({
           badge: '5 MIN WARNING',
           title: '5 MIN TO BUG OUT',
-          reason: '5 minutes or less remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
+          reason: r.reserveOnly ? '5 minutes or less until fuel reaches the 450 lb reserve.' : '5 minutes or less remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
           urgent: true
         });
       } else if (minsLeft <= 10 && !st.bug10) {
@@ -4404,7 +4443,7 @@
         triggerCockpitAlert({
           badge: '10 MIN WARNING',
           title: '10 MIN TO BUG OUT',
-          reason: '10 minutes remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
+          reason: r.reserveOnly ? '10 minutes until fuel reaches the 450 lb reserve.' : '10 minutes remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
           urgent: false
         });
       }
@@ -4463,7 +4502,7 @@
         cd.textContent = 'RTB NOW!';
         hud.classList.add('hud-red');
       } else {
-        cd.textContent = stationFmt(r.timeOnStationMin) + ' left';
+        cd.textContent = stationFmt(r.timeOnStationMin) + (r.reserveOnly ? ' to 450 lbs' : ' left');
         if (r.timeOnStationMin <= 10) hud.classList.add('hud-amber');
         else hud.classList.add('hud-green');
       }
@@ -4471,12 +4510,12 @@
 
     // Custom Alarm button badge
     var ab = $('hudAlarmBtn');
-    if (alarmActive) {
+    if (ab && alarmActive) {
       var remMs = Math.max(0, al.fireAt - Date.now());
       var remMin = Math.ceil(remMs / 60000);
       ab.textContent = '\u23f0 ' + (remMs < 60000 ? Math.ceil(remMs / 1000) + 's' : remMin + 'm');
       ab.classList.add('armed');
-    } else {
+    } else if (ab) {
       ab.textContent = '+ Alarm';
       ab.classList.remove('armed');
     }
@@ -4484,9 +4523,11 @@
     // Mute toggle
     var mb = $('hudMuteBtn');
     var muted = isAlertMuted();
+    if (mb) {
     mb.innerHTML = muted ? '&#128263;' : '&#128266;';
     mb.classList.toggle('muted', muted);
     mb.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    }
   }
   function setCockpitAlarm(mins, label) {
     unlockCockpitAudio();
@@ -4533,8 +4574,8 @@
       if ($('alarmPickerModal') && !$('alarmPickerModal').classList.contains('hidden')) closeAlarmPicker();
       if ($('cockpitPad') && !$('cockpitPad').classList.contains('hidden')) closeKeypad();
     });
-    $('hudAlarmBtn').addEventListener('click', openAlarmPicker);
-    $('hudMuteBtn').addEventListener('click', function () {
+    if ($('hudAlarmBtn')) $('hudAlarmBtn').addEventListener('click', openAlarmPicker);
+    if ($('hudMuteBtn')) $('hudMuteBtn').addEventListener('click', function () {
       unlockCockpitAudio();
       var next = !isAlertMuted();
       setAlertMuted(next);
@@ -4590,7 +4631,8 @@
       altFt: f.altFt ? int(f.altFt) : 0, mslFt: (f.mslFt === 0 || f.mslFt) ? int(f.mslFt) : null,
       altSrc: f.altSrc || '', altIcao: normIcao(f.altIcao),
       gps: f.gps && isFinite(f.gps.lat) && isFinite(f.gps.lon) ? f.gps : null,
-      gpsStatus: f.gpsStatus || '', tookOff: !!f.tookOff
+      gpsStatus: f.gpsStatus || '', tookOff: !!f.tookOff,
+      depRef: String(f.depRef || ''), arrRef: String(f.arrRef || ''), arrLz: !!f.arrLz
     };
   }
   function saveFlow(f) { save(FLOW_LS, f); }
@@ -4704,9 +4746,13 @@
       var lat = pos.coords.latitude, lon = pos.coords.longitude;
       f.gps = { lat: lat, lon: lon, t: Date.now() }; f.gpsStatus = 'ok';
       save(LAST_FIX_LS, f.gps);
-      var near = findNearestAirports(lat, lon, 1)[0];
+      var fix = classifyFix(lat, lon);
+      var near = fix && fix.near;
       var dep = flowDeparture(f);
-      if (!dep && near && !f.depManual) { dep = near.airport.icao; rememberIcao(dep); }
+      if (!dep && fix && !f.depManual) {
+        dep = fix.code; f.depRef = fix.off ? fix.ref : '';
+        if (!fix.off) rememberIcao(dep);
+      }
       if (dep && !f.dep) f.dep = dep;
       applyAltitude(f, pos, (near && near.airport.icao) || dep);
       saveFlow(f);
@@ -4742,22 +4788,26 @@
       var lat = pos.coords.latitude, lon = pos.coords.longitude;
       f.gps = { lat: lat, lon: lon, t: Date.now() }; f.gpsStatus = 'ok';
       save(LAST_FIX_LS, f.gps);
-      var near = findNearestAirports(lat, lon, 1)[0];
-      if (near) {
-        f.arr = near.airport.icao;
+      var fix = classifyFix(lat, lon);
+      var near = fix && fix.near;
+      if (fix) {
+        f.arr = fix.code;
+        f.arrRef = fix.off ? fix.ref : '';
+        f.arrLz = fix.off;
         save(LAST_LANDED_LS, f.arr);
-        rememberIcao(f.arr);
+        if (!fix.off) rememberIcao(f.arr);
         if (fuelBug.open && !fuelBug.icaoManual) fuelBug.icao = f.arr;
+        if (fuelBug.open && fix.off && !fuelBug.source) fuelBug.source = 'Company';
       }
       saveFlow(f);
       renderFlow(); renderFuelBug(); renderOpsPreview();
-      if (near) toast('Landed \u00b7 ' + near.airport.icao + ' (' + (near.nm < 10 ? near.nm.toFixed(1) : Math.round(near.nm)) + ' NM) \u00b7 landing ' + f.landings);
+      if (fix) toast('Landed \u00b7 ' + (fix.off ? fix.ref : fix.code) + ' \u00b7 landing ' + f.landings);
     }, function (err) {
       var f = flowState();
       f.gpsStatus = gpsFailStatus(err);
-      // Fallback: selected destination, else departure (local sortie).
-      var ap = f.arr || flowDeparture(f);
-      if (ap) { f.arr = ap; save(LAST_LANDED_LS, ap); if (fuelBug.open && !fuelBug.icaoManual) fuelBug.icao = ap; }
+      // No GPS: never force an airport. Keep a destination the pilot picked; otherwise leave arrival blank (editable).
+      if (f.arr) save(LAST_LANDED_LS, f.arr);
+      if (fuelBug.open && !fuelBug.icaoManual && !fuelBug.icao) fuelBug.icao = f.arr || '';
       saveFlow(f);
       renderFlow(); renderFuelBug(); renderOpsPreview();
     }, true);
@@ -4767,7 +4817,8 @@
   function openFuelBug() {
     var f = flowState();
     if ($('fuelBug').parentNode !== $('opsFlowCard')) $('opsFlowCard').insertBefore($('fuelBug'), $('fuelStopList'));
-    fuelBug = { open: true, source: '', gallons: '', icao: f.arr || flowDeparture(f) || '', icaoManual: false };
+    var bugPlace = f.arr || (f.landed ? '' : flowDeparture(f)) || '';
+    fuelBug = { open: true, source: isLz(bugPlace) ? 'Company' : '', gallons: '', icao: bugPlace, icaoManual: false };
     renderFuelBug();
     var el = $('fuelBug');
     if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
@@ -4831,10 +4882,11 @@
   function renderFormFuel() { if ($('fFuelList')) $('fFuelList').innerHTML = fuelListHtml(formFuelStops, 'form'); }
 
   // ---------- rendering ----------
-  function paintIcaoBtn(codeId, nameId, code, empty) {
+  function paintIcaoBtn(codeId, nameId, code, empty, ref) {
     var ap = airportByIcao(code);
-    $(codeId).textContent = code || '\u2014';
-    $(nameId).textContent = ap ? (ap.city || ap.name) : (code ? '' : empty);
+    $(codeId).textContent = code ? placeLabel(code) : '\u2014';
+    $(codeId).classList.toggle('lzcode', isLz(code));
+    $(nameId).textContent = ap ? (ap.city || ap.name) : (isLz(code) ? (ref || 'remote LZ / helibase') : (code ? '' : empty));
   }
   function flowRoute(f) {
     f = f || flowState();
@@ -4850,7 +4902,7 @@
     return (fire && opsIsFireFlight(d, c)) ? fire : '';
   }
   function buildRouteString(dep, arr, fire, landed) {
-    dep = normIcao(dep); arr = normIcao(arr);
+    dep = placeLabel(normIcao(dep)); arr = placeLabel(normIcao(arr));
     if (!arr && dep && landed) arr = dep; // landed without a detected airport: assume back at base
     if (fire) {
       if (dep && !arr) arr = dep; // fire sorties are typically out-and-back to the same base
@@ -4866,8 +4918,8 @@
     syncFlowAltitudeToHidden();
     var f = flowState();
     var dep = flowDeparture(f);
-    paintIcaoBtn('opsFromCode', 'opsFromName', dep, 'Tap to pick');
-    paintIcaoBtn('opsToCode', 'opsToName', f.arr, 'Set on LANDED');
+    paintIcaoBtn('opsFromCode', 'opsFromName', dep, 'Tap to pick', f.depRef);
+    paintIcaoBtn('opsToCode', 'opsToName', f.arr, 'Set on LANDED', f.arrRef);
     var ll = lastLandedIcao();
     $('opsFromBtn').classList.toggle('rollover', !!dep && dep === ll && !f.depManual);
     var g = $('opsGpsChip');
@@ -4935,7 +4987,12 @@
         html += icaoRowHtml(a, tag, nm);
       };
       var ll = lastLandedIcao();
-      if (ll) add(ll, 'Last landed');
+      if (ll && !isLz(ll)) add(ll, 'Last landed');
+      else if (ll) html += '<button type="button" class="icaorow" role="option" data-icao="' + esc(ll) + '"><strong class="icaorowcode lzcode">' + esc(placeLabel(ll)) + '</strong><span class="icaorowtxt"><span class="icaorowname">Last landed off-airport</span></span><span class="icaorowtag">Last landed</span></button>';
+      html += '<button type="button" class="icaorow lzrow" role="option" data-icao="LZ"><strong class="icaorowcode lzcode">Off-Airport LZ</strong>' +
+        '<span class="icaorowtxt"><span class="icaorowname">Remote LZ / helibase (not at an airport)</span>' +
+        '<span class="icaolzin"><input type="text" class="lzname" placeholder="Optional name, e.g. Helibase" maxlength="40" aria-label="Custom LZ or helibase name"></span></span>' +
+        '<span class="icaorowtag">LZ</span></button>';
       if (icaoPick.gps) {
         findNearestAirports(icaoPick.gps.lat, icaoPick.gps.lon, 4).forEach(function (n, i) { add(n.airport.icao, i === 0 ? 'Nearest (GPS)' : '', n.nm); });
       }
@@ -5040,8 +5097,9 @@
         var lat = pos.coords.latitude, lon = pos.coords.longitude;
         f.gps = { lat: lat, lon: lon, t: Date.now() }; f.gpsStatus = 'ok';
         save(LAST_FIX_LS, f.gps);
-        var near = findNearestAirports(lat, lon, 1)[0];
-        if (!flowDeparture(f) && near) f.dep = near.airport.icao;
+        var fix = classifyFix(lat, lon);
+        var near = fix && fix.near;
+        if (!flowDeparture(f) && fix && !f.depManual) { f.dep = fix.code; f.depRef = fix.off ? fix.ref : ''; }
         if (f.tookOff) applyAltitude(f, pos, (near && near.airport.icao) || flowDeparture(f));
         saveFlow(f);
         if (f.tookOff) mtnRememberGps(lat, lon);
@@ -5063,7 +5121,13 @@
     $('icaoModal').addEventListener('click', function (ev) { if (ev.target === $('icaoModal')) $('icaoCloseBtn').click(); });
     $('icaoSearch').addEventListener('input', renderIcaoList);
     $('icaoList').addEventListener('click', function (ev) {
-      var b = ev.target.closest('[data-icao]'); if (b) chooseIcao(b.dataset.icao);
+      if (ev.target.closest('input.lzname')) return;
+      var b = ev.target.closest('[data-icao]');
+      if (b) {
+        var code = b.dataset.icao;
+        if (code === 'LZ') { var inp = b.querySelector('input.lzname'); var nm = inp ? inp.value.trim() : ''; if (nm) code = 'LZ:' + nm; }
+        chooseIcao(code);
+      }
     });
     $('icaoClearBtn').addEventListener('click', function () {
       var t = icaoPick.target;
