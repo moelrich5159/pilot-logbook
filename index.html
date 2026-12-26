@@ -53,6 +53,10 @@
     </div>
   </div>
 </div>
+<!-- v33: persistent Fire / TFR name strip, sticky directly below the Bug-Out HUD -->
+<div class="firestrip hidden slim" id="fireStrip" role="status" aria-live="polite" aria-label="Active Fire / TFR name">
+  <span class="firestriplbl">FIRE / TFR</span><strong class="firestripname" id="fireStripName">No fire selected</strong>
+</div>
 
 <main>
   <div class="seedbanner hidden" id="seedBanner">
@@ -82,7 +86,7 @@
         </div>
         <div class="grid2">
           <label class="field"><span>Tail / Reg</span><select id="fTail"></select></label>
-          <label class="field"><span>Route (From – To)</span><input type="text" id="fRoute" placeholder="e.g. KBJC – Local"></label>
+          <label class="field"><span>Route (From – To)</span><input type="text" id="fRoute" placeholder="e.g. KBJC – Local"><button type="button" class="btn small routepickbtn" id="fRoutePickBtn">&#9992; Pick ICAO airports</button></label>
         </div>
         <div class="hidden" id="newTailRow">
           <div class="inline">
@@ -128,6 +132,7 @@
         </div>
         <div class="grid2 mtnaltrow">
           <label class="field"><span>Altitude (ft)</span><input type="number" id="fAlt" inputmode="numeric" step="100" min="0" placeholder="e.g. 6000"></label>
+          <label class="field mtnhrsdirect"><span>Mountain Hrs</span><input type="number" id="fMountainHrsDirect" inputmode="decimal" step="0.1" min="0" placeholder="0.0" aria-label="Mountain Hours"></label>
           <button type="button" class="mtnpill" id="fMountainBtn" aria-pressed="false"><span class="mtnname" id="fMountainLabel">Mountain (14 CFR 95)</span><span class="mtnwhy" id="fMountainWhy">Auto: altitude &ge; 5,000 ft or Part 95 GPS &middot; tap to change</span></button>
         </div>
       </div>
@@ -177,6 +182,12 @@
       </div>
 
       </details>
+
+      <div class="card singleonly" id="fFuelCard">
+        <h3 class="cardtitle">Fuel Stops</h3>
+        <div class="fuelstoplist" id="fFuelList"></div>
+        <button type="button" class="btn addfuelbtn" id="fAddFuelBtn">+ Add Fuel Stop</button>
+      </div>
 
       <div class="card singleonly">
         <label class="field"><span>Remarks &amp; Endorsements</span><textarea id="fRemarks" rows="3" placeholder="e.g. Which fire, ferry flight, bucket work, endorsements…"></textarea></label>
@@ -294,9 +305,9 @@
 
     <!-- PHASE 1: PRE-FLIGHT (disappearing checklist) -->
     <div class="card phasecard" id="preflightCard">
-      <div class="phasehead" id="preFullHead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 7</span></div>
+      <div class="phasehead" id="preFullHead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 8</span></div>
       <div class="presummary hidden" id="preSummaryBar">
-        <span class="presumtxt" id="preSummaryTxt">&#10003; Pre-Flight 7/7</span>
+        <span class="presumtxt" id="preSummaryTxt">&#10003; Pre-Flight 8/8</span>
         <div class="presumrigs">
           <button type="button" class="presumpill" id="preSumBucket" aria-pressed="false">Bucket</button>
           <button type="button" class="presumpill" id="preSumTanked" aria-pressed="false">Tanked</button>
@@ -305,6 +316,7 @@
       </div>
       <div class="cklist" id="preList">
         <div class="ckrow" data-ck="logbook" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Logbook</span></div>
+        <div class="ckrow" data-ck="wb" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Weight and Balance</span></div>
         <div class="ckrow" data-ck="preflight" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Preflight</span></div>
         <div class="ckrow" data-ck="safety" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Safety Brief</span></div>
         <div class="ckrow" data-ck="risk" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Risk Assessment</span></div>
@@ -355,6 +367,56 @@
           <button type="button" class="btn ftnew" id="ftNewBtn">New Flight</button>
         </div>
       </div>
+    </div>
+
+    <!-- v33: Route (ICAO), GPS auto-altitude, Landings / LANDED, FUEL? -->
+    <div class="card opsflowcard" id="opsFlowCard">
+      <div class="gpsbanner hidden" id="gpsBanner" role="status">
+        <span id="gpsBannerTxt"></span>
+        <button type="button" class="btn small gpsretry" id="gpsRetryBtn">Retry GPS</button>
+      </div>
+      <div class="routebar" id="opsRouteBar">
+        <button type="button" class="icaoBtn" id="opsFromBtn" data-icao-target="dep" aria-label="Departure airport">
+          <span class="icaolbl">FROM</span><strong class="icaocode" id="opsFromCode">&mdash;</strong><span class="icaoname" id="opsFromName">Tap to pick</span>
+        </button>
+        <span class="routearrow" aria-hidden="true">&rarr;</span>
+        <button type="button" class="icaoBtn" id="opsToBtn" data-icao-target="arr" aria-label="Destination airport">
+          <span class="icaolbl">TO</span><strong class="icaocode" id="opsToCode">&mdash;</strong><span class="icaoname" id="opsToName">Tap to pick</span>
+        </button>
+        <button type="button" class="btn small newhitchbtn" id="newHitchBtn" title="Clear last-landed rollover for a new hitch">New Hitch</button>
+      </div>
+      <div class="routechips" id="opsRouteChips">
+        <span class="gpschip" id="opsGpsChip"></span>
+      </div>
+      <div class="landrow">
+        <button type="button" class="btn landedbtn" id="landedBtn"><span class="landedmain">LANDED</span><span class="landedsub">Tap on landing &middot; GPS finds airport</span></button>
+        <div class="ldgpill" id="ldgPill">
+          <button type="button" class="ldgstep" id="ldgMinus" aria-label="One less landing">&minus;</button>
+          <span class="ldgval"><span class="ldglbl">LANDINGS</span><strong id="ldgCount">0</strong></span>
+          <button type="button" class="ldgstep" id="ldgPlus" aria-label="One more landing">+</button>
+        </div>
+      </div>
+      <div class="fuelbug hidden" id="fuelBug" role="dialog" aria-labelledby="fuelBugTitle">
+        <div class="fuelbughead"><strong id="fuelBugTitle">FUEL?</strong><span class="fuelbugapt" id="fuelBugApt"></span></div>
+        <div class="fuelsrcrow" id="fuelSrcRow">
+          <button type="button" class="fuelsrc" data-src="Company" aria-pressed="false"><span class="fsmain">Company</span><span class="fssub">company fuel truck</span></button>
+          <button type="button" class="fuelsrc" data-src="Airport" aria-pressed="false"><span class="fsmain">Airport</span><span class="fssub">FBO / airport fuel</span></button>
+        </div>
+        <div class="fuelinrow">
+          <button type="button" class="fueltile fuelgaltile" id="fuelGalTile" aria-label="Gallons taken">
+            <span class="tl">Gallons Taken</span><span class="tv" id="fuelGalDisp">&mdash;</span><span class="tu">gal &middot; tap to enter</span>
+          </button>
+          <button type="button" class="icaoBtn fuelaptbtn" id="fuelAptBtn" data-icao-target="fuel" aria-label="Refuel airport">
+            <span class="icaolbl">AIRPORT</span><strong class="icaocode" id="fuelAptCode">&mdash;</strong><span class="icaoname" id="fuelAptName">Tap to pick</span>
+          </button>
+        </div>
+        <div class="fuelbugactions">
+          <button type="button" class="btn primary logfuelbtn" id="logFuelBtn">Log Fuel</button>
+          <button type="button" class="btn skipfuelbtn" id="skipFuelBtn">No Fuel / Skip</button>
+        </div>
+      </div>
+      <div class="fuelstoplist" id="fuelStopList"></div>
+      <button type="button" class="btn addfuelbtn" id="addFuelBtn">+ Fuel</button>
     </div>
 
     <!-- PHASE 2: IN-FLIGHT -->
@@ -433,11 +495,6 @@
       <div class="fuelactions single">
         <button type="button" class="btn refuelbtn" id="fbRefuelBtn">Refuel / Reset</button>
       </div>
-      <button type="button" class="fueltile alttile opsalttile" id="fbAltTile" data-kp="alt" aria-label="Altitude (ft)">
-        <span class="tl">Altitude</span>
-        <span class="tv" id="fbAltDisp">&mdash;</span>
-        <span class="tu">ft &middot; tap to set</span>
-      </button>
       <input type="hidden" id="fbAlt">
     </div>
 
@@ -552,7 +609,7 @@
 
     <!-- VERY BOTTOM: Completed Checklist reference drawer -->
     <details class="card ckdrawer" id="ckDrawer">
-      <summary id="ckSummary">Completed Checklist (0 / 12) &#9662;</summary>
+      <summary id="ckSummary">Completed Checklist (0 / 13) &#9662;</summary>
       <div id="ckDoneList" class="ckdonelist"></div>
       <button type="button" class="btn ckreset" id="ckResetBtn">Reset Checklist</button>
     </details>
@@ -807,6 +864,21 @@
   </div>
 </div>
 
+<!-- v33: searchable offline ICAO airport picker -->
+<div class="modal hidden icaomodal" id="icaoModal" role="dialog" aria-modal="true" aria-labelledby="icaoModalTitle">
+  <div class="modalcard icaocard">
+    <div class="icaohead"><h3 id="icaoModalTitle">Pick Airport</h3><button type="button" class="fdclose" id="icaoCloseBtn" aria-label="Close airport picker">&#10005;</button></div>
+    <input type="search" id="icaoSearch" class="search icaosearch" placeholder="Search ICAO, airport name or city" autocomplete="off" autocapitalize="characters" aria-label="Search airports">
+    <div class="icaotools">
+      <button type="button" class="btn small" id="icaoGpsBtn">&#8853; Nearest by GPS</button>
+      <button type="button" class="btn small" id="icaoClearBtn">Clear</button>
+      <button type="button" class="btn small newhitchbtn" id="icaoNewHitchBtn">New Hitch</button>
+    </div>
+    <p class="muted small icaohint hidden" id="icaoHint"></p>
+    <div class="icaolist" id="icaoList" role="listbox"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" class="toastbtn hidden" id="toastAction">View in Logbook</button></div>
 
 <!-- Cockpit numeric keypad -->
@@ -877,6 +949,7 @@
   </div>
 </div>
 
+<script src="./airports-icao.js"></script>
 <script src="./part95.js"></script>
 <script src="./gps-convert.js"></script>
 <script src="./app.js"></script>

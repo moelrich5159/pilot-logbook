@@ -126,7 +126,35 @@
   function persistEntries() { save(LS.entries, state.entries); save(LS.deleted, state.deleted); }
   function persistSettings() { save(LS.settings, state.settings); }
 
+  // v33: ICAO airports + fuel stops (stored on the device; fuel is appended to Remarks when syncing to the sheet).
+  function normIcao(v) { v = String(v || '').trim().toUpperCase(); return /^[A-Z0-9]{3,4}$/.test(v) ? v : ''; }
+  function normFuelStops(list) {
+    if (typeof list === 'string') { try { list = JSON.parse(list); } catch (x) { list = []; } }
+    if (!Array.isArray(list)) return [];
+    return list.map(function (f) {
+      f = f || {};
+      var src = String(f.source || '').toLowerCase() === 'airport' ? 'Airport' : 'Company';
+      return { gallons: Math.round(num(f.gallons) * 10) / 10, source: src, icao: normIcao(f.icao), time: f.time ? String(f.time) : '' };
+    }).filter(function (f) { return f.gallons > 0; });
+  }
+  function fuelStopText(f) { return f.gallons.toLocaleString() + ' gal ' + f.source + (f.icao ? ' @ ' + f.icao : ''); }
+  function fuelStopsText(list) { return (list && list.length) ? 'Fuel: ' + list.map(fuelStopText).join('; ') : ''; }
+  function fuelStopsGallons(list) { return Math.round((list || []).reduce(function (a, f) { return a + (f.gallons || 0); }, 0) * 10) / 10; }
+  // Pull: the sheet only keeps Remarks, so rebuild fuel stops from "Fuel: 185 gal Company @ KBOI; ...".
+  function fuelStopsFromRemarks(remarks) {
+    var m = String(remarks || '').match(/Fuel:\s*([^|\n]+)/i);
+    if (!m) return [];
+    var out = [];
+    m[1].split(';').forEach(function (part) {
+      var x = part.trim().match(/^([\d,.]+)\s*gal\s*(Company|Airport)?\s*(?:@\s*([A-Za-z0-9]{3,4}))?/i);
+      if (x) out.push({ gallons: num(x[1].replace(/,/g, '')), source: x[2] || 'Company', icao: x[3] || '', time: '' });
+    });
+    return normFuelStops(out);
+  }
   function normalizeEntry(e) {
+    if (e && (!e.fuelStops || !e.fuelStops.length) && /Fuel:/i.test(String(e.remarks || ''))) {
+      e = Object.assign({}, e, { fuelStops: fuelStopsFromRemarks(e.remarks) });
+    }
     var o = {
       id: String(e.id || uid()),
       date: normalizeDate(e.date),
@@ -147,6 +175,8 @@
       startHobbs: hobbsVal(e.startHobbs), endHobbs: hobbsVal(e.endHobbs),
       altitudeFt: int(e.altitudeFt), fuelBurnRate: int(e.fuelBurnRate),
       remarks: String(e.remarks || ''),
+      depIcao: normIcao(e.depIcao), arrIcao: normIcao(e.arrIcao),
+      fuelStops: normFuelStops(e.fuelStops),
       syncedAt: e.syncedAt ? String(e.syncedAt) : '',
       dirty: e.dirty === undefined ? true : !!e.dirty,
       updatedAt: e.updatedAt || nowISO()
@@ -309,6 +339,7 @@
       var sub = card.querySelector('.subhrs');
       if (sub) sub.classList.toggle('hidden', !cb.checked);
     });
+    if ($('fMountainHrsDirect') && document.activeElement !== $('fMountainHrsDirect')) mirrorMtnHrs('fMountainHrs', 'fMountainHrsDirect');
   }
   function resetForm() {
     state.editingId = null;
@@ -330,6 +361,8 @@
     owManual = false; owAutoApplied = false;
     formMtnOv = ''; formMtnAuto = false;
     if ($('fAlt')) $('fAlt').value = '';
+    formFuelStops = []; formFlowIds = { dep: '', arr: '' }; renderFormFuel();
+    if ($('fuelBug') && $('fuelBug').parentNode !== $('opsFlowCard') && $('addFuelBtn')) { $('opsFlowCard').insertBefore($('fuelBug'), $('fuelStopList')); closeFuelBug(); }
     $('fHobbsStart').value = ''; $('fHobbsEnd').value = '';
     prefillFormHobbs();
     updateFormMissionState();
@@ -353,11 +386,12 @@
     $('fExternalLoad').checked = e.externalLoad; setVal('fExternalLoadHrs', e.externalLoadHrs || '');
     $('fHoist').checked = e.hoist; $('fFire').checked = e.fire; $('fAlaska').checked = e.alaska;
     $('fRemarks').value = e.remarks;
+    formFuelStops = normFuelStops(e.fuelStops); formFlowIds = { dep: e.depIcao || '', arr: e.arrIcao || '' }; renderFormFuel();
     $('fBucketChk').checked = (e.longLineHrs || 0) > 0;
     $('fTankedChk').checked = (e.tankedHrs || 0) > 0;
     formOrig = { longLineHrs: e.longLineHrs || 0, tankedHrs: e.tankedHrs || 0, totalHrs: e.totalHrs || 0,
       bucket: (e.longLineHrs || 0) > 0, tanked: (e.tankedHrs || 0) > 0, startHobbs: e.startHobbs, endHobbs: e.endHobbs,
-      altitudeFt: e.altitudeFt || 0, fuelBurnRate: e.fuelBurnRate || 0 };
+      altitudeFt: e.altitudeFt || 0, fuelBurnRate: e.fuelBurnRate || 0, depIcao: e.depIcao || '', arrIcao: e.arrIcao || '' };
     $('fHobbsStart').value = hobbsStr(e.startHobbs); $('fHobbsEnd').value = hobbsStr(e.endHobbs);
     updateFormHobbsNote();
     updateFormMissionState();
@@ -468,6 +502,11 @@
     if (state.editingId && formOrig) { e.altitudeFt = formOrig.altitudeFt; e.fuelBurnRate = formOrig.fuelBurnRate; }
     if ($('fAlt') && $('fAlt').value !== '') e.altitudeFt = int($('fAlt').value);
     else if ($('fAlt') && !state.editingId) e.altitudeFt = 0;
+    e.fuelStops = formFuelStops.slice();
+    e.depIcao = formFlowIds.dep; e.arrIcao = formFlowIds.arr;
+    if (state.editingId && formOrig) { if (!e.depIcao) e.depIcao = formOrig.depIcao || ''; if (!e.arrIcao) e.arrIcao = formOrig.arrIcao || ''; }
+    // v33: logging a flight means the pilot landed — default to at least 1 landing.
+    if (!state.editingId && !e.dayLdg && !e.nightLdg && e.category !== 'Fixed Wing') e.dayLdg = 1;
     // Fast fire logging: a new rotorcraft sortie with PIC and SIC left blank is logged as PIC.
     if (!state.editingId && !e.pic && !e.sic && e.totalHrs > 0 && e.category !== 'Fixed Wing') e.pic = e.totalHrs;
     applyMissionExternalLoad(e);
@@ -664,7 +703,7 @@
     if (!r) return false;
     var parts = r.split('|').map(function (x) { return x.trim(); }).filter(Boolean);
     return parts.length > 0 && parts.every(function (x) {
-      return /^(Fire:|Dips\/Drops:|Hooks:|Fuel burn:|Altitude:|Hobbs \d|Flight Timer )/.test(x) || /^(Tanked|Long Line \/ Bucket|Long Line\/Bucket|Bucket|Tanked \+ Long Line \/ Bucket|Tanked \+ Bucket)$/i.test(x);
+      return /^(Fire:|Dips\/Drops:|Hooks:|Fuel burn:|Fuel:\s*[\d,.]+\s*gal|Altitude:|Hobbs \d|Flight Timer )/.test(x) || /^(Tanked|Long Line \/ Bucket|Long Line\/Bucket|Bucket|Tanked \+ Long Line \/ Bucket|Tanked \+ Bucket)$/i.test(x);
     });
   }
   function auditRows(e) {
@@ -679,6 +718,7 @@
       ['External Load', e.externalLoad ? 'Yes \u00b7 ' + fmt(e.externalLoadHrs) : 'No'],
       ['Long Line / Bucket', fmt(e.longLineHrs || 0)], ['Tanked', fmt(e.tankedHrs || 0)], ['Total Hooks', String(e.hooks || 0)], ['Drops', String(e.drops || 0)],
       ['Start Hobbs', e.startHobbs === '' ? '\u2014' : hobbsStr(e.startHobbs)], ['End Hobbs', e.endHobbs === '' ? '\u2014' : hobbsStr(e.endHobbs)],
+      ['Fuel Stops', e.fuelStops && e.fuelStops.length ? e.fuelStops.map(fuelStopText).join('; ') : '\u2014'],
       ['Altitude', e.altitudeFt ? e.altitudeFt.toLocaleString() + ' ft' : '\u2014'], ['Fuel Burn', e.fuelBurnRate ? e.fuelBurnRate.toLocaleString() + ' lbs/hr' : '\u2014'],
       ['Hoist', e.hoist ? 'Yes' : 'No'], ['Fire / Suppression', e.fire ? 'Yes' : 'No'],
       ['Alaska', e.alaska ? 'Yes' : 'No'], ['Combat', e.combat ? 'Yes' : 'No'],
@@ -730,8 +770,10 @@
     var sites = entryDipSites(e);
     if (sites && !/^unnamed dip site$/i.test(sites)) rows.push(['Dip Site', sites]);
     if (e.fuelBurnRate) rows.push(['Fuel Burn', e.fuelBurnRate.toLocaleString() + ' lbs/hr']);
+    if (e.depIcao || e.arrIcao) rows.push(['Airports', [e.depIcao, e.arrIcao].filter(Boolean).join(' \u2192 ')]);
     if (e.altitudeFt) rows.push(['Altitude', e.altitudeFt.toLocaleString() + ' ft']);
     if (e.dayLdg > 0 || e.nightLdg > 0) rows.push(['Landings', [e.dayLdg > 0 ? e.dayLdg + ' Day' : '', e.nightLdg > 0 ? e.nightLdg + ' Night' : ''].filter(Boolean).join(' \u00b7 ')]);
+    if (e.fuelStops && e.fuelStops.length) rows.push(['Fuel', e.fuelStops.map(fuelStopText).join(' \u00b7 ') + (e.fuelStops.length > 1 ? ' \u00b7 Total ' + fuelStopsGallons(e.fuelStops).toLocaleString() + ' gal' : ''), 'wide']);
     if (e.remarks && !remarksAreAutoSummary(e)) rows.push(['Remarks', e.remarks, 'wide']);
     var st = entryStatus(e);
     var details = '<div class="fdcard">' + rows.map(function (r) {
@@ -1223,7 +1265,13 @@
     var payload = {
       token: state.settings.token,
       action: 'upsert',
-      entries: pend.map(function (e) { var c = {}; Object.keys(e).forEach(function (k) { c[k] = e[k]; }); delete c.dirty; delete c.updatedAt; return c; }),
+      entries: pend.map(function (e) {
+        var c = {}; Object.keys(e).forEach(function (k) { c[k] = e[k]; }); delete c.dirty; delete c.updatedAt;
+        var ft = fuelStopsText(c.fuelStops);
+        if (ft && !/Fuel:\s*[\d,.]+\s*gal/i.test(String(c.remarks || ''))) c.remarks = c.remarks ? c.remarks + ' | ' + ft : ft;
+        delete c.fuelStops; delete c.depIcao; delete c.arrIcao;
+        return c;
+      }),
       deletedIds: state.deleted.slice()
     };
     return fetch(state.settings.scriptUrl, {
@@ -1280,6 +1328,9 @@
             if (e.endHobbs === '' && loc.endHobbs !== '' && loc.endHobbs !== undefined) e.endHobbs = loc.endHobbs;
             if (!e.altitudeFt && loc.altitudeFt) e.altitudeFt = loc.altitudeFt;
             if (!e.fuelBurnRate && loc.fuelBurnRate) e.fuelBurnRate = loc.fuelBurnRate;
+            if (!e.depIcao && loc.depIcao) e.depIcao = loc.depIcao;
+            if (!e.arrIcao && loc.arrIcao) e.arrIcao = loc.arrIcao;
+            if ((!e.fuelStops || !e.fuelStops.length) && loc.fuelStops && loc.fuelStops.length) e.fuelStops = loc.fuelStops;
             state.entries[idx] = e; updated++;
           }
         });
@@ -2101,7 +2152,8 @@
     hobbsStart: { label: 'START HOBBS', input: 'opsHobbsStart', decimal: true },
     hobbsEnd: { label: 'END HOBBS', input: 'opsHobbsEnd', decimal: true },
     alt: { label: 'ALTITUDE (FT)', input: 'fbAlt', decimal: false },
-    takeoff: { label: 'TAKEOFF TIME (24H HHMM)', input: null, decimal: false, time24: true }
+    takeoff: { label: 'TAKEOFF TIME (24H HHMM)', input: null, decimal: false, time24: true },
+    fuelGal: { label: 'GALLONS TAKEN', input: null, decimal: true }
   };
   var kp = { field: null, buf: '', fresh: true };
   function kpRender() {
@@ -2122,6 +2174,8 @@
     if (field === 'start' || field === 'current' || field === 'rtb') {
       var fs = fuelState();
       v = field === 'start' ? fs.start : field === 'current' ? fs.current : fs.rtbMin;
+    } else if (field === 'fuelGal') {
+      v = fuelBug.gallons;
     } else if (field === 'takeoff') {
       var ft = flightTimerState();
       v = ft.startTime ? clockHM(ft.startTime).replace(':', '') : '';
@@ -2171,8 +2225,15 @@
     var v = kp.buf;
     if (v.charAt(v.length - 1) === '.') v = v.slice(0, -1);
     if (v !== '' && isNaN(parseFloat(v))) v = '';
+    if (field === 'fuelGal') {
+      fuelBug.gallons = v === '' ? '' : String(Math.round(parseFloat(v) * 10) / 10);
+      closeKeypad();
+      renderFuelBug();
+      return;
+    }
     if (field === 'takeoff') {
       if (!setManualTakeoffTime(kp.buf)) return;
+      onTakeoffGps();
       closeKeypad();
       return;
     }
@@ -2188,7 +2249,7 @@
       var hs = $('opsHobbsStart');
       hs.value = v === '' ? '' : hobbsStr(hobbsVal(v));
       hs.dispatchEvent(new Event('input')); hs.dispatchEvent(new Event('change'));
-      // v30: entering Starting Hobbs confirms that checklist item (same as Ending Hobbs), so Pre-Flight reaches 7/7 and collapses.
+      // v30: entering Starting Hobbs confirms that checklist item (same as Ending Hobbs), so Pre-Flight reaches 8/8 and collapses.
       if (hs.value !== '' && typeof checkItem === 'function') checkItem('startHobbs');
     } else if (field === 'hobbsEnd') {
       var he = $('opsHobbsEnd');
@@ -2209,7 +2270,7 @@
     var s = $('opsHobbsStart').value, e = $('opsHobbsEnd').value, a = $('fbAlt').value;
     $('opsHobbsStartDisp').textContent = s === '' ? '\u2014' : hobbsStr(hobbsVal(s));
     $('opsHobbsEndDisp').textContent = e === '' ? '\u2014' : hobbsStr(hobbsVal(e));
-    $('fbAltDisp').textContent = a === '' ? '\u2014' : Math.round(+a).toLocaleString();
+    if ($('fbAltDisp')) $('fbAltDisp').textContent = a === '' ? '\u2014' : Math.round(+a).toLocaleString();
   }
   function initKeypad() {
     if (!$('cockpitPad')) return;
@@ -2430,6 +2491,7 @@
     var d = dipState();
     renderPicks();
     var c = dipCounts(d);
+    if (typeof renderFireStrip === 'function') renderFireStrip();
     $('dipCount').textContent = String(c.drops);
     $('dipHookCount').textContent = String(c.hooks);
     var t = dipTally(d);
@@ -2559,6 +2621,7 @@
 
   // ======================= Flight Ops: aircraft, Hobbs, logging =======================
   var opsDraftPending = false;
+  var formFlowIds = { dep: '', arr: '' };
   function opsState() {
     var o = load(LS.ops, null) || {};
     return { type: o.type || '', tail: cleanTail(o.tail || ''), startEdit: o.startEdit || '', end: o.end || '', bucket: !!o.bucket, tanked: !!o.tanked, alt: o.alt || '' };
@@ -2752,6 +2815,19 @@
     }
     paintMtnPill('fMountainBtn', 'fMountainLabel', 'fMountainWhy', formMountainEval());
   }
+  // v33: Mountain Hrs shown directly beside Altitude on Log Flight / Edit Flight; mirrors the Mission toggle's Mountain Hrs.
+  function mirrorMtnHrs(fromId, toId) {
+    var a = $(fromId), b = $(toId);
+    if (a && b && b.value !== a.value) b.value = a.value;
+  }
+  function onDirectMtnHrsInput() {
+    var v = $('fMountainHrsDirect').value;
+    $('fMountainHrs').value = v;
+    if (num(v) > 0 && !$('fMountain').checked) { $('fMountain').checked = true; }
+    if (!state.editingId && $('fMountain').checked) { formMtnOv = 'on'; formMtnAuto = false; }
+    refreshToggleUI();
+    paintMtnPill('fMountainBtn', 'fMountainLabel', 'fMountainWhy', formMountainEval());
+  }
   function toggleFormMountain() {
     var on = !$('fMountain').checked;
     $('fMountain').checked = on;
@@ -2805,12 +2881,19 @@
     if (c.hooks) parts.push(c.hooks + ' Hooks');
     var rate = currentBurnRate();
     var alt = int($('fbAlt').value);
-    if (rate) parts.push(rate.toLocaleString() + ' lbs/hr' + (alt ? ' @ ' + alt.toLocaleString() + ' ft' : ''));
-    else if (alt) parts.push(alt.toLocaleString() + ' ft');
+    if (rate) parts.push(rate.toLocaleString() + ' lbs/hr');
+    // v33: altitude runs quietly under the hood (Takeoff GPS MSL + 1,000 ft) and is shown/edited in Logbook Detail / Edit Flight only.
     var ow = opsAutoOverwater(eft.valid ? eft.hrs : 0, d, c);
     if (ow > 0) parts.push('Overwater ' + fmt(ow));
     var mt = mtnPreviewText(opsMountainEval());
     if (mt) parts.push(mt);
+    if ($('opsFlowCard')) {
+      var fr = flowRoute();
+      if (fr) parts.push('Route ' + fr);
+      parts.push(flowLandingsForLog() + (flowLandingsForLog() === 1 ? ' Landing' : ' Landings'));
+      var ffs = flowState().fuelStops;
+      if (ffs.length) parts.push('Fuel ' + fuelStopsGallons(ffs).toLocaleString() + ' gal');
+    }
     if (typeof renderOpsMountain === 'function') renderOpsMountain();
     return parts;
   }
@@ -2866,6 +2949,7 @@
     });
     if (opsMountainEval().on) { e.mountain = true; e.mountainHrs = hrs; }
     applyMissionExternalLoad(e);
+    applyFlowToEntry(e);
     return e;
   }
   function opsProblems() {
@@ -2895,6 +2979,7 @@
     renderOpsPreview();
     if (typeof resetChecklist === 'function') resetChecklist();
     clearMountainSortie();
+    clearFlowAfterLog();
     renderOpsPreview();
   }
   function logOpsFlight() {
@@ -2955,6 +3040,14 @@
     if (rem) { var cur = $('fRemarks').value.trim(); $('fRemarks').value = cur ? cur + '\n' + rem : rem; }
     opsDraftPending = true;
     owManual = false; owAutoApplied = false;
+    // v33: carry route ICAOs, landings and fuel stops into the Log Flight form.
+    (function () {
+      var fl = flowState();
+      var r = flowRoute(fl);
+      if (r) $('fRoute').value = r;
+      $('fDayLdg').value = String(flowLandingsForLog());
+      formFuelStops = fl.fuelStops.slice(); formFlowIds = { dep: flowDeparture(fl), arr: fl.arr }; renderFormFuel();
+    })();
     // v31: carry Altitude and the Mountain decision (auto or pilot override) into the Log Flight form.
     $('fAlt').value = $('fbAlt').value || '';
     var mev = opsMountainEval();
@@ -3088,6 +3181,7 @@
   var preChecklistExpanded = false;
   var CK_ITEMS = [
     { id: 'logbook', label: 'Logbook', phase: 'pre' },
+    { id: 'wb', label: 'Weight and Balance', phase: 'pre' },
     { id: 'preflight', label: 'Preflight', phase: 'pre' },
     { id: 'safety', label: 'Safety Brief', phase: 'pre' },
     { id: 'risk', label: 'Risk Assessment', phase: 'pre' },
@@ -3168,7 +3262,7 @@
     });
     var pre = ckDoneCount(c, 'pre'), post = ckDoneCount(c, 'post'), all = pre + post;
     // v27: auto-collapse Pre-Flight into a compact 1-line summary bar at 7/7 (keeping inline Bucket/Tanked & 1-tap Edit).
-    var preCollapsed = pre === 7 && !preChecklistExpanded;
+    var preCollapsed = pre === 8 && !preChecklistExpanded;
     $('preflightCard').classList.remove('hidden');
     $('preflightCard').classList.toggle('collapsed', preCollapsed);
     if ($('preFullHead')) $('preFullHead').classList.toggle('hidden', preCollapsed);
@@ -3176,9 +3270,9 @@
     if ($('preMissionChecks')) $('preMissionChecks').classList.toggle('hidden', preCollapsed);
     if ($('preSummaryBar')) $('preSummaryBar').classList.toggle('hidden', !preCollapsed);
     $('postflightCard').classList.toggle('hidden', post === 5);
-    $('preCount').textContent = pre + ' / 7';
+    $('preCount').textContent = pre + ' / 8';
     $('postCount').textContent = post + ' / 5';
-    $('ckSummary').innerHTML = 'Completed Checklist (' + all + ' / 12) <span class="ckcaret">&#9662;</span>';
+    $('ckSummary').innerHTML = 'Completed Checklist (' + all + ' / 13) <span class="ckcaret">&#9662;</span>';
     // Keep stored Hobbs snapshot current if he edits a Hobbs after confirming it.
     var changed = false;
     CK_ITEMS.forEach(function (it) {
@@ -3361,6 +3455,11 @@
       paintMtnPill('fMountainBtn', 'fMountainLabel', 'fMountainWhy', formMountainEval());
     });
     $('fMountainHrs').addEventListener('input', function () { if (!state.editingId && $('fMountain').checked) { formMtnOv = 'on'; formMtnAuto = false; } });
+    if ($('fMountainHrsDirect')) {
+      $('fMountainHrsDirect').addEventListener('input', onDirectMtnHrsInput);
+      $('fMountainHrs').addEventListener('input', function () { mirrorMtnHrs('fMountainHrs', 'fMountainHrsDirect'); });
+      $('fTotal').addEventListener('input', function () { setTimeout(function () { mirrorMtnHrs('fMountainHrs', 'fMountainHrsDirect'); }, 0); });
+    }
     $('fOverwaterHrs').addEventListener('input', function () { owManual = true; owAutoApplied = false; });
     // If total time changes and a mission hours field still equals the old total, keep them matched.
     var lastTotal = '';
@@ -3545,6 +3644,7 @@
     autoLoadSeedIfEmpty().then(function () { migrateExternalLoadBaseline(); if (state.view === 'totals') renderTotals(); });
     if (IS_DEMO) initDemo();
     handleConnectHash();
+    initFlow();
   }
   // If the app is already open (e.g. Home Screen PWA) and the 1-tap link only changes the hash, handle it too.
   window.addEventListener('hashchange', function () { if ((location.hash || '').indexOf('#connect=') === 0) handleConnectHash(); });
@@ -4133,6 +4233,22 @@
     al.fireAt += deltaMs;
     saveCockpitAlarm(al);
   }
+  // v33: Fire / TFR name strip under the sticky HUD.
+  function renderFireStrip(hudShown) {
+    var fs = $('fireStrip');
+    if (!fs) return;
+    if (hudShown === undefined) hudShown = !$('cockpitHud').classList.contains('hidden');
+    fs.classList.toggle('hidden', !hudShown);
+    if (!hudShown) return;
+    syncHudTopOffset();
+    var hud = $('cockpitHud');
+    document.documentElement.style.setProperty('--hud-h', Math.round(hud.getBoundingClientRect().height) + 'px');
+    var fire = '';
+    try { fire = String(pickCurrent('fire') || '').trim(); } catch (e) {}
+    fs.classList.toggle('slim', !fire);
+    fs.classList.toggle('set', !!fire);
+    $('fireStripName').textContent = fire || 'No fire selected';
+  }
   function syncHudTopOffset() {
     var hdr = document.querySelector('header.top');
     if (hdr) document.documentElement.style.setProperty('--hud-top', Math.round(hdr.getBoundingClientRect().height) + 'px');
@@ -4260,6 +4376,7 @@
     var alarmActive = !!(al && !al.fired);
     var show = (state.view === 'fuel') || (state.view === 'gps' && (t.running || alarmActive));
     hud.classList.toggle('hidden', !show);
+    renderFireStrip(show);
     if (!show) return;
     syncHudTopOffset();
 
@@ -4396,6 +4513,533 @@
     if ($('caAckBtn')) $('caAckBtn').addEventListener('click', acknowledgeCockpitAlert);
     syncHudTopOffset();
     renderCockpitHud();
+  }
+
+
+  // ======================= v33: GPS on Takeoff/LANDED, auto MSL+1,000 ft altitude, ICAO airports, Landings, FUEL? =======================
+  var FLOW_LS = 'hlog.sortieFlow.v33';        // current sortie: dep, arr, landings, fuelStops, altitude, GPS status
+  var LAST_LANDED_LS = 'hlog.lastLandedIcao.v1';
+  var RECENT_ICAO_LS = 'hlog.recentIcao.v1';
+  var LAST_FIX_LS = 'hlog.lastGpsFix.v33';
+  var AGL_ADD_FT = 1000;
+  var GPS_DENIED_HINT = 'GPS blocked \u2014 iPhone Settings \u2192 Privacy & Security \u2192 Location Services \u2192 Safari Websites \u2192 While Using';
+  var flowFormDraft = null;   // { dep, arr, fuelStops, landings } carried into the Log Flight form
+  var fuelBug = { open: false, source: '', gallons: '', icao: '' };
+  var icaoPick = { target: '', stage: '', dep: '', arr: '', gps: null, onDone: null };
+
+  function flowState() {
+    var f = load(FLOW_LS, null) || {};
+    return {
+      dep: normIcao(f.dep), arr: normIcao(f.arr), depManual: !!f.depManual,
+      landings: Math.max(0, int(f.landings)), landed: !!f.landed,
+      fuelStops: normFuelStops(f.fuelStops),
+      altFt: f.altFt ? int(f.altFt) : 0, mslFt: (f.mslFt === 0 || f.mslFt) ? int(f.mslFt) : null,
+      altSrc: f.altSrc || '', altIcao: normIcao(f.altIcao),
+      gps: f.gps && isFinite(f.gps.lat) && isFinite(f.gps.lon) ? f.gps : null,
+      gpsStatus: f.gpsStatus || '', tookOff: !!f.tookOff
+    };
+  }
+  function saveFlow(f) { save(FLOW_LS, f); }
+  function lastLandedIcao() { return normIcao(load(LAST_LANDED_LS, '') || ''); }
+  function recentIcaos() { var r = load(RECENT_ICAO_LS, []) || []; return Array.isArray(r) ? r.map(normIcao).filter(Boolean) : []; }
+  function rememberIcao(code) {
+    code = normIcao(code); if (!code) return;
+    var r = recentIcaos().filter(function (x) { return x !== code; });
+    r.unshift(code);
+    save(RECENT_ICAO_LS, r.slice(0, 8));
+  }
+
+  // ---------- offline airport database ----------
+  var AP_LIST = null, AP_MAP = null;
+  function apList() {
+    if (AP_LIST) return AP_LIST;
+    AP_LIST = (window.ICAO_AIRPORTS || []).map(function (r) {
+      return { icao: r[0], name: r[1] || '', city: r[2] || '', lat: +r[3], lon: +r[4], elevFt: (r[5] === null || r[5] === undefined || r[5] === '') ? null : +r[5] };
+    });
+    AP_MAP = {};
+    AP_LIST.forEach(function (a) { AP_MAP[a.icao] = a; });
+    return AP_LIST;
+  }
+  function airportByIcao(code) { apList(); return AP_MAP[normIcao(code)] || null; }
+  function haversineNm(lat1, lon1, lat2, lon2) {
+    var R = 3440.065, rad = Math.PI / 180;
+    var dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+  function findNearestAirports(lat, lon, limit) {
+    lat = +lat; lon = +lon;
+    if (!isFinite(lat) || !isFinite(lon)) return [];
+    var list = apList(), out = [];
+    var cosLat = Math.cos(lat * Math.PI / 180);
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      // cheap planar pre-filter (~120 NM box) keeps the sort small; fall back to all if nothing is close
+      var dy = (a.lat - lat) * 60, dx = (a.lon - lon) * 60 * cosLat;
+      out.push({ a: a, d2: dx * dx + dy * dy });
+    }
+    out.sort(function (x, y) { return x.d2 - y.d2; });
+    return out.slice(0, Math.max(limit || 5, 1) * 3).map(function (x) {
+      return { airport: x.a, nm: haversineNm(lat, lon, x.a.lat, x.a.lon) };
+    }).sort(function (x, y) { return x.nm - y.nm; }).slice(0, limit || 5);
+  }
+
+  // ---------- GPS: only ever called from a direct tap (TAKEOFF, LANDED, Retry GPS, picker GPS) ----------
+  function requestPilotGps(onOk, onFail, fresh) {
+    if (!navigator.geolocation) { onFail({ code: 2 }); return; }
+    navigator.geolocation.getCurrentPosition(function (pos) { onOk(pos); }, function (err) {
+      if (err && err.code === 1) { onFail(err); return; }
+      // Timeout / unavailable with high accuracy: one automatic retry with normal accuracy.
+      navigator.geolocation.getCurrentPosition(function (pos) { onOk(pos); }, function (err2) { onFail(err2 || err); },
+        { enableHighAccuracy: false, timeout: 12000, maximumAge: fresh ? 0 : 60000 });
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: fresh ? 0 : 60000 });
+  }
+  function gpsFailStatus(err) { return err && err.code === 1 ? 'denied' : 'unavailable'; }
+  function showGpsBanner(status) {
+    var b = $('gpsBanner'); if (!b) return;
+    if (status === 'denied') {
+      $('gpsBannerTxt').textContent = GPS_DENIED_HINT + '. Using the selected airport\u2019s position and elevation for now.';
+      b.classList.remove('hidden');
+    } else if (status === 'unavailable') {
+      $('gpsBannerTxt').textContent = 'No GPS fix yet \u2014 using the selected airport\u2019s position and elevation. Tap Retry GPS to try again.';
+      b.classList.remove('hidden');
+    } else b.classList.add('hidden');
+  }
+
+  // Departure default: last landed airport (rollover) unless the pilot picked one or started a New Hitch.
+  function flowDeparture(f) {
+    f = f || flowState();
+    if (f.dep) return f.dep;
+    if (f.depManual) return '';
+    return lastLandedIcao();
+  }
+  function applyAltitude(f, pos, fallbackIcao) {
+    var alt = pos && pos.coords && pos.coords.altitude;
+    if (alt !== null && alt !== undefined && isFinite(alt)) {
+      f.mslFt = Math.round(alt * 3.280839895);
+      f.altFt = Math.round(f.mslFt + AGL_ADD_FT);
+      f.altSrc = 'gps'; f.altIcao = '';
+    } else {
+      var ap = airportByIcao(fallbackIcao);
+      if (ap && ap.elevFt !== null && isFinite(ap.elevFt)) {
+        f.mslFt = Math.round(ap.elevFt);
+        f.altFt = Math.round(ap.elevFt + AGL_ADD_FT);
+        f.altSrc = 'airport'; f.altIcao = ap.icao;
+      }
+    }
+    if (f.altFt && $('fbAlt')) {
+      $('fbAlt').value = String(f.altFt);
+      var s = opsState(); s.alt = String(f.altFt); saveOps(s);
+    }
+  }
+  function syncFlowAltitudeToHidden() {
+    var f = flowState();
+    if ($('fbAlt') && f.altFt && $('fbAlt').value !== String(f.altFt)) $('fbAlt').value = String(f.altFt);
+  }
+
+  // TAKEOFF (also manual Takeoff Time entry): grab GPS, auto altitude = MSL + 1,000 ft, nearest ICAO, Mountain check.
+  function onTakeoffGps() {
+    var f = flowState();
+    f.tookOff = true; saveFlow(f);
+    renderFlow();
+    requestPilotGps(function (pos) {
+      var f = flowState();
+      var lat = pos.coords.latitude, lon = pos.coords.longitude;
+      f.gps = { lat: lat, lon: lon, t: Date.now() }; f.gpsStatus = 'ok';
+      save(LAST_FIX_LS, f.gps);
+      var near = findNearestAirports(lat, lon, 1)[0];
+      var dep = flowDeparture(f);
+      if (!dep && near) { dep = near.airport.icao; f.dep = dep; rememberIcao(dep); }
+      applyAltitude(f, pos, (near && near.airport.icao) || dep);
+      saveFlow(f);
+      mtnRememberGps(lat, lon);
+      renderFlow(); renderOpsPreview();
+      if (f.altFt) toast('Takeoff GPS \u00b7 ' + (dep ? dep + ' \u00b7 ' : '') + 'Mountain check updated');
+    }, function (err) {
+      var f = flowState();
+      f.gpsStatus = gpsFailStatus(err);
+      var dep = flowDeparture(f);
+      if (dep && !f.dep) f.dep = dep;
+      var ap = airportByIcao(dep);
+      if (ap) { f.gps = null; mtnRememberGps(ap.lat, ap.lon); }
+      applyAltitude(f, null, dep);
+      saveFlow(f);
+      renderFlow(); renderOpsPreview();
+    });
+  }
+
+  function recordLanding(count) {
+    var f = flowState();
+    f.landings = count !== undefined ? count : (f.landings + 1);
+    f.landed = true;
+    saveFlow(f);
+  }
+  function onLandedTap() {
+    recordLanding();
+    openFuelBug();
+    renderFlow();
+    requestPilotGps(function (pos) {
+      var f = flowState();
+      var lat = pos.coords.latitude, lon = pos.coords.longitude;
+      f.gps = { lat: lat, lon: lon, t: Date.now() }; f.gpsStatus = 'ok';
+      save(LAST_FIX_LS, f.gps);
+      var near = findNearestAirports(lat, lon, 1)[0];
+      if (near) {
+        f.arr = near.airport.icao;
+        save(LAST_LANDED_LS, f.arr);
+        rememberIcao(f.arr);
+        if (fuelBug.open && !fuelBug.icaoManual) fuelBug.icao = f.arr;
+      }
+      saveFlow(f);
+      renderFlow(); renderFuelBug(); renderOpsPreview();
+      if (near) toast('Landed \u00b7 ' + near.airport.icao + ' (' + (near.nm < 10 ? near.nm.toFixed(1) : Math.round(near.nm)) + ' NM) \u00b7 landing ' + f.landings);
+    }, function (err) {
+      var f = flowState();
+      f.gpsStatus = gpsFailStatus(err);
+      // Fallback: selected destination, else departure (local sortie).
+      var ap = f.arr || flowDeparture(f);
+      if (ap) { f.arr = ap; save(LAST_LANDED_LS, ap); if (fuelBug.open && !fuelBug.icaoManual) fuelBug.icao = ap; }
+      saveFlow(f);
+      renderFlow(); renderFuelBug(); renderOpsPreview();
+    }, true);
+  }
+
+  // ---------- FUEL? bug ----------
+  function openFuelBug() {
+    var f = flowState();
+    if ($('fuelBug').parentNode !== $('opsFlowCard')) $('opsFlowCard').insertBefore($('fuelBug'), $('fuelStopList'));
+    fuelBug = { open: true, source: '', gallons: '', icao: f.arr || flowDeparture(f) || '', icaoManual: false };
+    renderFuelBug();
+    var el = $('fuelBug');
+    if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
+  }
+  function closeFuelBug() { fuelBug.open = false; renderFuelBug(); }
+  function renderFuelBug() {
+    var el = $('fuelBug'); if (!el) return;
+    el.classList.toggle('hidden', !fuelBug.open);
+    if (!fuelBug.open) return;
+    Array.prototype.forEach.call(el.querySelectorAll('.fuelsrc'), function (b) {
+      var on = b.dataset.src === fuelBug.source;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $('fuelGalDisp').textContent = fuelBug.gallons === '' ? '\u2014' : fuelBug.gallons;
+    paintIcaoBtn('fuelAptCode', 'fuelAptName', fuelBug.icao, 'Tap to pick');
+    var f = flowState();
+    $('fuelBugApt').textContent = f.landed ? 'Landing ' + Math.max(1, f.landings) + ' \u00b7 fuel up?' : 'Add a fuel stop';
+  }
+  function logFuelStop() {
+    var gal = num(fuelBug.gallons);
+    if (!(gal > 0)) { toast('Enter gallons taken'); openKeypad('fuelGal'); return; }
+    if (!fuelBug.source) { toast('Tap Company or Airport'); return; }
+    var stop = { gallons: Math.round(gal * 10) / 10, source: fuelBug.source, icao: normIcao(fuelBug.icao), time: clockHM(Date.now()) };
+    if (!fuelBug.formEdit && fuelBug.opsIndex !== undefined && fuelBug.opsIndex >= 0) {
+      var fo = flowState();
+      stop.time = (fo.fuelStops[fuelBug.opsIndex] || {}).time || stop.time;
+      fo.fuelStops[fuelBug.opsIndex] = stop;
+      saveFlow(fo);
+      fuelBug.opsIndex = undefined;
+      closeFuelBug(); renderFlow(); renderOpsPreview();
+      toast('Fuel stop updated · ' + fuelStopText(stop));
+      return;
+    }
+    if (fuelBug.formEdit) {
+      var list = formFuelStops.slice();
+      if (fuelBug.formIndex >= 0) list[fuelBug.formIndex] = stop; else list.push(stop);
+      formFuelStops = normFuelStops(list);
+      fuelBug.formEdit = false;
+      closeFuelBug(); renderFormFuel();
+      toast('Fuel stop saved \u00b7 ' + fuelStopText(stop));
+      return;
+    }
+    var f = flowState();
+    f.fuelStops.push(stop);
+    if (stop.icao && !f.arr) f.arr = stop.icao;
+    saveFlow(f);
+    if (stop.icao) rememberIcao(stop.icao);
+    closeFuelBug(); renderFlow(); renderOpsPreview();
+    toast('Fuel logged \u00b7 ' + fuelStopText(stop) + ' \u00b7 total ' + fuelStopsGallons(f.fuelStops).toLocaleString() + ' gal');
+  }
+  var formFuelStops = [];
+  function fuelListHtml(list, scope) {
+    if (!list.length) return '<p class="muted small">No fuel stops logged.</p>';
+    var total = fuelStopsGallons(list);
+    return list.map(function (s, i) {
+      return '<div class="fuelstoprow"><span class="fuelstopmain">' + esc(fuelStopText(s)) + '</span>' + (s.time ? '<span class="fuelstoptime">' + esc(s.time) + '</span>' : '') +
+        '<button type="button" class="btn small" data-fueledit="' + scope + ':' + i + '">Edit</button>' +
+        '<button type="button" class="btn small danger" data-fueldel="' + scope + ':' + i + '">&#10005;</button></div>';
+    }).join('') + (list.length > 1 ? '<div class="fuelstoptotal">Total fuel: ' + total.toLocaleString() + ' gal</div>' : '');
+  }
+  function renderFormFuel() { if ($('fFuelList')) $('fFuelList').innerHTML = fuelListHtml(formFuelStops, 'form'); }
+
+  // ---------- rendering ----------
+  function paintIcaoBtn(codeId, nameId, code, empty) {
+    var ap = airportByIcao(code);
+    $(codeId).textContent = code || '\u2014';
+    $(nameId).textContent = ap ? (ap.city || ap.name) : (code ? '' : empty);
+  }
+  function flowRoute(f) {
+    f = f || flowState();
+    var dep = flowDeparture(f), arr = f.arr;
+    if (dep && arr && dep !== arr) return dep + '-' + arr;
+    return dep || arr || '';
+  }
+  function renderFlow() {
+    if (!$('opsFlowCard')) return;
+    syncFlowAltitudeToHidden();
+    var f = flowState();
+    var dep = flowDeparture(f);
+    paintIcaoBtn('opsFromCode', 'opsFromName', dep, 'Tap to pick');
+    paintIcaoBtn('opsToCode', 'opsToName', f.arr, 'Set on LANDED');
+    var ll = lastLandedIcao();
+    $('opsFromBtn').classList.toggle('rollover', !!dep && dep === ll && !f.depManual);
+    var g = $('opsGpsChip');
+    if (f.gpsStatus === 'ok' && f.gps) {
+      var near = findNearestAirports(f.gps.lat, f.gps.lon, 1)[0];
+      g.textContent = 'GPS fix' + (near ? ' \u00b7 nearest ' + near.airport.icao : '');
+      g.className = 'gpschip ok';
+    } else if (f.gpsStatus === 'denied' || f.gpsStatus === 'unavailable') {
+      g.textContent = f.gpsStatus === 'denied' ? 'GPS blocked' : 'No GPS fix';
+      g.className = 'gpschip bad';
+    } else { g.textContent = ''; g.className = 'gpschip'; }
+    showGpsBanner(f.gpsStatus);
+    $('ldgCount').textContent = String(f.landings);
+    $('landedBtn').classList.toggle('done', f.landed);
+    var list = $('fuelStopList');
+    list.innerHTML = f.fuelStops.length ? fuelListHtml(f.fuelStops, 'ops') : '';
+    renderFuelBug();
+  }
+
+  // ---------- searchable ICAO picker ----------
+  function openIcaoPicker(target, opts) {
+    opts = opts || {};
+    icaoPick.target = target;
+    icaoPick.onDone = opts.onDone || null;
+    icaoPick.stage = target === 'route' ? 'dep' : '';
+    icaoPick.dep = ''; icaoPick.arr = '';
+    var fix = load(LAST_FIX_LS, null);
+    icaoPick.gps = fix && isFinite(fix.lat) && isFinite(fix.lon) ? fix : null;
+    var f = flowState();
+    if (f.gps) icaoPick.gps = f.gps;
+    var titles = { dep: 'Departure Airport (From)', arr: 'Destination Airport (To)', fuel: 'Refuel Airport', route: 'Route \u00b7 pick Departure (From)' };
+    $('icaoModalTitle').textContent = titles[target] || 'Pick Airport';
+    $('icaoSearch').value = '';
+    $('icaoHint').classList.add('hidden');
+    $('icaoModal').classList.remove('hidden');
+    renderIcaoList();
+  }
+  function closeIcaoPicker() { $('icaoModal').classList.add('hidden'); }
+  function icaoRowHtml(a, tag, nm) {
+    return '<button type="button" class="icaorow" role="option" data-icao="' + esc(a.icao) + '">' +
+      '<strong class="icaorowcode">' + esc(a.icao) + '</strong>' +
+      '<span class="icaorowtxt"><span class="icaorowname">' + esc(a.name) + '</span><span class="icaorowcity">' + esc(a.city) + (a.elevFt !== null ? ' \u00b7 ' + Math.round(a.elevFt).toLocaleString() + ' ft' : '') + '</span></span>' +
+      (nm !== undefined ? '<span class="icaorownm">' + (nm < 10 ? nm.toFixed(1) : Math.round(nm)) + ' NM</span>' : '') +
+      (tag ? '<span class="icaorowtag">' + esc(tag) + '</span>' : '') + '</button>';
+  }
+  function renderIcaoList() {
+    var q = $('icaoSearch').value.trim().toUpperCase();
+    var list = apList();
+    var html = '';
+    if (q) {
+      var starts = [], contains = [];
+      for (var i = 0; i < list.length; i++) {
+        var a = list[i];
+        if (a.icao.indexOf(q) === 0) starts.push(a);
+        else if (a.name.toUpperCase().indexOf(q) >= 0 || a.city.toUpperCase().indexOf(q) >= 0) contains.push(a);
+      }
+      var res = starts.concat(contains).slice(0, 40);
+      html = res.length ? res.map(function (a) { return icaoRowHtml(a); }).join('') : '<p class="muted small">No airport matches \u201c' + esc(q) + '\u201d.</p>';
+    } else {
+      var seen = {};
+      var add = function (code, tag, nm) {
+        var a = airportByIcao(code);
+        if (!a || seen[a.icao]) return;
+        seen[a.icao] = true;
+        html += icaoRowHtml(a, tag, nm);
+      };
+      var ll = lastLandedIcao();
+      if (ll) add(ll, 'Last landed');
+      if (icaoPick.gps) {
+        findNearestAirports(icaoPick.gps.lat, icaoPick.gps.lon, 4).forEach(function (n, i) { add(n.airport.icao, i === 0 ? 'Nearest (GPS)' : '', n.nm); });
+      }
+      recentIcaos().forEach(function (c) { add(c, 'Recent'); });
+      if (!html) html = '<p class="muted small">Type an ICAO code, airport name or city. Last landed airport shows here first once you tap LANDED.</p>';
+    }
+    $('icaoList').innerHTML = html;
+  }
+  function chooseIcao(code) {
+    code = normIcao(code);
+    var t = icaoPick.target;
+    if (code) rememberIcao(code);
+    if (t === 'route') {
+      if (icaoPick.stage === 'dep') {
+        icaoPick.dep = code;
+        icaoPick.stage = 'arr';
+        $('icaoModalTitle').textContent = 'Route \u00b7 pick Destination (To) \u2014 or Close for local';
+        $('icaoSearch').value = '';
+        renderIcaoList();
+        return;
+      }
+      icaoPick.arr = code;
+      applyRouteToForm(icaoPick.dep, icaoPick.arr);
+      closeIcaoPicker();
+      return;
+    }
+    if (t === 'fuel') {
+      fuelBug.icao = code; fuelBug.icaoManual = true;
+      renderFuelBug();
+    } else if (t === 'formFuel') {
+      if (icaoPick.onDone) icaoPick.onDone(code);
+    } else {
+      var f = flowState();
+      if (t === 'dep') { f.dep = code; f.depManual = true; }
+      else if (t === 'arr') { f.arr = code; }
+      saveFlow(f);
+      renderFlow(); renderOpsPreview();
+    }
+    closeIcaoPicker();
+  }
+  function applyRouteToForm(dep, arr) {
+    dep = normIcao(dep); arr = normIcao(arr);
+    var r = dep && arr && dep !== arr ? dep + '-' + arr : (dep || arr);
+    if (r) $('fRoute').value = r;
+  }
+  function newHitch() {
+    save(LAST_LANDED_LS, '');
+    var f = flowState();
+    f.dep = ''; f.depManual = false; f.arr = '';
+    saveFlow(f);
+    renderFlow(); renderOpsPreview();
+    if (!$('icaoModal').classList.contains('hidden')) renderIcaoList();
+    toast('New hitch \u00b7 last-landed airport cleared \u00b7 next TAKEOFF GPS picks your airport');
+  }
+
+  // ---------- carry into logged entries ----------
+  function flowLandingsForLog() { return Math.max(1, flowState().landings); }
+  function applyFlowToEntry(e) {
+    var f = flowState();
+    e.dayLdg = flowLandingsForLog();
+    var r = flowRoute(f);
+    if (r) e.route = r;
+    e.depIcao = flowDeparture(f); e.arrIcao = f.arr;
+    e.fuelStops = f.fuelStops.slice();
+    if (f.altFt && !e.altitudeFt) e.altitudeFt = f.altFt;
+    return e;
+  }
+  function clearFlowAfterLog() {
+    var f = flowState();
+    // Rollover: where this flight landed becomes the next departure.
+    var landedAt = f.arr || (f.landed ? flowDeparture(f) : '');
+    if (landedAt) { save(LAST_LANDED_LS, landedAt); rememberIcao(landedAt); }
+    else if (f.dep && !lastLandedIcao()) { /* keep as is */ }
+    saveFlow({});
+    fuelBug.open = false;
+    if ($('fbAlt')) $('fbAlt').value = '';
+    var s = opsState(); s.alt = ''; saveOps(s);
+    renderFlow(); renderOpsTiles();
+  }
+
+  function initFlow() {
+    if (!$('opsFlowCard')) return;
+    // TAKEOFF: GPS request starts inside this tap.
+    $('ftStartBtn').addEventListener('click', onTakeoffGps);
+    $('landedBtn').addEventListener('click', onLandedTap);
+    $('ldgPlus').addEventListener('click', function () { var f = flowState(); f.landings += 1; saveFlow(f); renderFlow(); renderOpsPreview(); });
+    $('ldgMinus').addEventListener('click', function () { var f = flowState(); f.landings = Math.max(0, f.landings - 1); saveFlow(f); renderFlow(); renderOpsPreview(); });
+    $('addFuelBtn').addEventListener('click', openFuelBug);
+    $('skipFuelBtn').addEventListener('click', closeFuelBug);
+    $('logFuelBtn').addEventListener('click', logFuelStop);
+    Array.prototype.forEach.call(document.querySelectorAll('#fuelSrcRow .fuelsrc'), function (b) {
+      b.addEventListener('click', function () { fuelBug.source = b.dataset.src; renderFuelBug(); });
+    });
+    $('fuelGalTile').addEventListener('click', function () { openKeypad('fuelGal'); });
+    $('gpsRetryBtn').addEventListener('click', function () {
+      var f = flowState();
+      $('gpsBannerTxt').textContent = 'Getting GPS position\u2026';
+      requestPilotGps(function (pos) {
+        var f = flowState();
+        var lat = pos.coords.latitude, lon = pos.coords.longitude;
+        f.gps = { lat: lat, lon: lon, t: Date.now() }; f.gpsStatus = 'ok';
+        save(LAST_FIX_LS, f.gps);
+        var near = findNearestAirports(lat, lon, 1)[0];
+        if (!flowDeparture(f) && near) f.dep = near.airport.icao;
+        if (f.tookOff) applyAltitude(f, pos, (near && near.airport.icao) || flowDeparture(f));
+        saveFlow(f);
+        if (f.tookOff) mtnRememberGps(lat, lon);
+        renderFlow(); renderOpsPreview();
+        toast('GPS fix acquired');
+      }, function (err) {
+        var f = flowState(); f.gpsStatus = gpsFailStatus(err); saveFlow(f); renderFlow();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-icao-target]'), function (b) {
+      b.addEventListener('click', function () { openIcaoPicker(b.dataset.icaoTarget); });
+    });
+    $('newHitchBtn').addEventListener('click', newHitch);
+    $('icaoNewHitchBtn').addEventListener('click', newHitch);
+    $('icaoCloseBtn').addEventListener('click', function () {
+      if (icaoPick.target === 'route' && icaoPick.stage === 'arr' && icaoPick.dep) applyRouteToForm(icaoPick.dep, '');
+      closeIcaoPicker();
+    });
+    $('icaoModal').addEventListener('click', function (ev) { if (ev.target === $('icaoModal')) $('icaoCloseBtn').click(); });
+    $('icaoSearch').addEventListener('input', renderIcaoList);
+    $('icaoList').addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-icao]'); if (b) chooseIcao(b.dataset.icao);
+    });
+    $('icaoClearBtn').addEventListener('click', function () {
+      var t = icaoPick.target;
+      if (t === 'fuel') { fuelBug.icao = ''; fuelBug.icaoManual = true; renderFuelBug(); }
+      else if (t === 'route') { /* leave route text alone */ }
+      else {
+        var f = flowState();
+        if (t === 'dep') { f.dep = ''; f.depManual = true; }
+        if (t === 'arr') f.arr = '';
+        saveFlow(f); renderFlow(); renderOpsPreview();
+      }
+      closeIcaoPicker();
+    });
+    $('icaoGpsBtn').addEventListener('click', function () {
+      $('icaoHint').textContent = 'Getting GPS position\u2026'; $('icaoHint').classList.remove('hidden');
+      requestPilotGps(function (pos) {
+        icaoPick.gps = { lat: pos.coords.latitude, lon: pos.coords.longitude, t: Date.now() };
+        save(LAST_FIX_LS, icaoPick.gps);
+        $('icaoHint').classList.add('hidden');
+        $('icaoSearch').value = '';
+        renderIcaoList();
+      }, function (err) {
+        $('icaoHint').textContent = err && err.code === 1 ? GPS_DENIED_HINT : 'No GPS fix yet \u2014 search by ICAO, name or city.';
+      });
+    });
+    $('fuelStopList').addEventListener('click', onFuelListClick);
+    $('fFuelList').addEventListener('click', onFuelListClick);
+    $('fAddFuelBtn').addEventListener('click', function () {
+      fuelBug = { open: true, source: '', gallons: '', icao: '', formEdit: true, formIndex: -1 };
+      renderFuelBug();
+      var el = $('fuelBug');
+      // Show the FUEL? editor on the Log form by moving it next to the form fuel list.
+      $('fFuelList').parentNode.insertBefore(el, $('fAddFuelBtn'));
+    });
+    if ($('fRoutePickBtn')) $('fRoutePickBtn').addEventListener('click', function () { openIcaoPicker('route'); });
+    // Manual takeoff time entry is also a TAKEOFF tap (keypad SET) \u2014 capture GPS there too.
+    renderFlow();
+  }
+  function onFuelListClick(ev) {
+    var ed = ev.target.closest('[data-fueledit]'), del = ev.target.closest('[data-fueldel]');
+    if (!ed && !del) return;
+    var parts = (ed || del).getAttribute(ed ? 'data-fueledit' : 'data-fueldel').split(':');
+    var scope = parts[0], i = +parts[1];
+    if (scope === 'ops') {
+      var f = flowState();
+      if (del) { f.fuelStops.splice(i, 1); saveFlow(f); renderFlow(); renderOpsPreview(); return; }
+      var s = f.fuelStops[i]; if (!s) return;
+      fuelBug = { open: true, source: s.source, gallons: String(s.gallons), icao: s.icao, icaoManual: true, opsIndex: i };
+      renderFuelBug();
+    } else {
+      if (del) { formFuelStops.splice(i, 1); renderFormFuel(); return; }
+      var s2 = formFuelStops[i]; if (!s2) return;
+      fuelBug = { open: true, source: s2.source, gallons: String(s2.gallons), icao: s2.icao, icaoManual: true, formEdit: true, formIndex: i };
+      $('fFuelList').parentNode.insertBefore($('fuelBug'), $('fAddFuelBtn'));
+      renderFuelBug();
+    }
   }
 
   // Exposed for testing only.

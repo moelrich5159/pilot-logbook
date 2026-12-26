@@ -916,3 +916,97 @@ body:not(.dark) .mtnpill{color:#000;border-color:#000;background:#fff}
 body:not(.dark) .mtnpill.on{border-color:#c2410c;background:#ffe3d3;color:#000}
 .mtnaltrow{align-items:end;margin-top:8px}
 .mtnaltrow .mtnpill{margin:0;min-height:56px}
+
+/* ======================= v33: route ICAO bar, GPS banner, Landings, LANDED, FUEL?, airport picker ======================= */
+.opsflowcard{display:flex;flex-direction:column;gap:10px}
+.gpsbanner{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:2px solid #f59e0b;background:#3a2a05;color:#fff;font-weight:700;font-size:.92rem}
+.gpsbanner .gpsretry{flex:0 0 auto;min-height:44px;background:#f59e0b;color:#000;border-color:#f59e0b;font-weight:800}
+body:not(.dark) .gpsbanner{background:#fff4d6;color:#000;border-color:#000}
+.routebar{display:grid;grid-template-columns:1fr auto 1fr auto;gap:8px;align-items:stretch}
+.icaoBtn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-height:68px;padding:6px 12px;border-radius:14px;border:2px solid #5B7A9D;background:#0b162a;color:#fff;text-align:left;cursor:pointer;touch-action:manipulation;min-width:0}
+.icaoBtn .icaolbl{font-size:.7rem;letter-spacing:.08em;color:#9fb3cc;font-weight:800}
+.icaoBtn .icaocode{font-size:1.6rem;line-height:1.1;letter-spacing:.04em}
+.icaoBtn .icaoname{font-size:.76rem;color:#cbd5e1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.icaoBtn.rollover{border-color:#FB4F14}
+.routearrow{align-self:center;font-size:1.4rem;color:#9fb3cc}
+.newhitchbtn{min-height:48px;font-weight:800;white-space:nowrap}
+.routechips{display:flex;flex-wrap:wrap;gap:8px}
+.routechips:empty{display:none}
+.altchip,.gpschip{display:inline-block;padding:6px 12px;border-radius:999px;font-weight:800;font-size:.92rem;border:2px solid #5B7A9D;background:#0b162a;color:#fff}
+.gpschip:empty{display:none}
+.altchip{border-color:#FB4F14}
+.gpschip.bad{border-color:#f59e0b;color:#fcd34d}
+.landrow{display:grid;grid-template-columns:1.3fr 1fr;gap:10px}
+.landedbtn{min-height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.landedbtn .landedmain{font-size:1.6rem;font-weight:900;letter-spacing:.06em}
+.landedbtn .landedsub{font-size:.72rem;opacity:.9}
+.landedbtn.done{background:#166534;border-color:#166534}
+.ldgpill{display:grid;grid-template-columns:56px 1fr 56px;align-items:center;border-radius:14px;border:2px solid #5B7A9D;background:#0b162a;color:#fff;overflow:hidden}
+.ldgstep{min-height:76px;font-size:1.8rem;font-weight:900;background:transparent;color:#fff;border:0;cursor:pointer;touch-action:manipulation}
+.ldgstep:active{background:#14233d}
+.ldgval{display:flex;flex-direction:column;align-items:center}
+.ldgval .ldglbl{font-size:.68rem;letter-spacing:.08em;color:#9fb3cc;font-weight:800}
+.ldgval strong{font-size:1.8rem;line-height:1}
+.fuelbug{border:3px solid #FB4F14;border-radius:16px;padding:12px;background:#1a1208;color:#fff;display:flex;flex-direction:column;gap:10px;animation:fuelbugpop .25s ease-out}
+@keyframes fuelbugpop{from{transform:scale(.96);opacity:.3}to{transform:scale(1);opacity:1}}
+.fuelbughead{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.fuelbughead strong{font-size:1.8rem;letter-spacing:.08em;color:#FB4F14}
+.fuelbugapt{font-size:.85rem;color:#cbd5e1;font-weight:700}
+.fuelsrcrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fuelsrc{min-height:72px;border-radius:14px;border:3px solid #5B7A9D;background:#0b162a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation}
+.fuelsrc .fsmain{font-size:1.4rem;font-weight:900}
+.fuelsrc .fssub{font-size:.74rem;color:#cbd5e1}
+.fuelsrc.on{border-color:#FB4F14;background:#FB4F14;color:#fff}
+.fuelsrc.on .fssub{color:#fff}
+.fuelinrow{display:grid;grid-template-columns:1.2fr 1fr;gap:10px}
+.fuelgaltile{min-height:72px}
+.fuelbugactions{display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
+.fuelbugactions .btn{min-height:60px;font-size:1.1rem;font-weight:900}
+.addfuelbtn{min-height:52px;font-weight:800}
+.fuelstoplist:empty{display:none}
+.fuelstoprow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.fuelstopmain{flex:1;font-weight:700}
+.fuelstoptime{color:#9fb3cc;font-size:.85rem}
+.fuelstoptotal{padding-top:6px;font-weight:800}
+.routepickbtn{margin-top:6px;min-height:40px}
+.icaomodal{z-index:85}
+.icaocard{max-width:560px;display:flex;flex-direction:column;gap:10px}
+.icaohead{display:flex;align-items:center;justify-content:space-between}
+.icaohead h3{margin:0}
+.icaosearch{font-size:1.1rem;min-height:52px}
+.icaotools{display:flex;gap:8px;flex-wrap:wrap}
+.icaotools .btn{min-height:44px}
+.icaolist{display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto}
+.icaorow{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:10px;min-height:60px;padding:8px 12px;border-radius:12px;border:2px solid #5B7A9D;background:#0b162a;color:#fff;text-align:left;cursor:pointer;touch-action:manipulation}
+.icaorowcode{font-size:1.3rem;letter-spacing:.04em}
+.icaorowtxt{display:flex;flex-direction:column;min-width:0}
+.icaorowname{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.icaorowcity{font-size:.8rem;color:#cbd5e1}
+.icaorownm{font-size:.8rem;color:#cbd5e1;white-space:nowrap}
+.icaorowtag{font-size:.7rem;font-weight:900;padding:3px 8px;border-radius:999px;background:#FB4F14;color:#fff;white-space:nowrap}
+body:not(.dark) .icaoBtn,body:not(.dark) .ldgpill,body:not(.dark) .fuelsrc,body:not(.dark) .icaorow,body:not(.dark) .altchip,body:not(.dark) .gpschip{background:#fff;color:#000;border-color:#000}
+body:not(.dark) .icaoBtn .icaolbl,body:not(.dark) .icaoBtn .icaoname,body:not(.dark) .ldgval .ldglbl,body:not(.dark) .fuelsrc .fssub,body:not(.dark) .icaorowcity,body:not(.dark) .icaorownm{color:#000}
+body:not(.dark) .fuelbug{background:#fff;color:#000;border-color:#c2410c}
+body:not(.dark) .fuelbughead strong{color:#c2410c}
+body:not(.dark) .fuelbugapt{color:#000}
+body:not(.dark) .fuelsrc.on{background:#ffe3d3;color:#000;border-color:#c2410c}
+body:not(.dark) .fuelsrc.on .fssub{color:#000}
+body:not(.dark) .ldgstep{color:#000}
+body:not(.dark) .gpschip.bad{color:#000}
+@media (max-width:420px){.routebar{grid-template-columns:1fr auto 1fr}.routebar .newhitchbtn{grid-column:1 / -1}.landrow{grid-template-columns:1fr}}
+.mtnaltrow{grid-template-columns:1fr 1fr}
+.mtnaltrow .mtnpill{grid-column:1 / -1}
+.mtnhrsdirect input{min-height:48px;font-weight:800}
+
+/* ======================= v33: persistent Fire / TFR name strip below the sticky Bug-Out HUD ======================= */
+.firestrip{position:sticky;top:calc(var(--hud-top,59px) + var(--hud-h,52px));z-index:18;display:flex;align-items:center;gap:10px;padding:3px 12px;min-height:24px;background:#0b162a;color:#cbd5e1;border-bottom:2px solid #5B7A9D;font-size:.78rem}
+.firestrip .firestriplbl{font-weight:800;letter-spacing:.08em;font-size:.68rem;opacity:.85;white-space:nowrap}
+.firestrip .firestripname{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.firestrip.slim{opacity:.8;padding-top:2px;padding-bottom:2px}
+.firestrip.set{background:#FB4F14;color:#ffffff;border-bottom-color:#000;padding:6px 12px;opacity:1}
+.firestrip.set .firestripname{font-size:1.2rem;font-weight:900;letter-spacing:.02em;text-shadow:0 1px 0 rgba(0,0,0,.35)}
+.firestrip.set .firestriplbl{color:#fff;opacity:1}
+body:not(.dark) .firestrip{background:#ffffff;color:#000;border-bottom:2px solid #000}
+body:not(.dark) .firestrip.set{background:#FB4F14;color:#000;border-bottom:3px solid #000}
+body:not(.dark) .firestrip.set .firestripname{color:#000;text-shadow:none}
+body:not(.dark) .firestrip.set .firestriplbl{color:#000}
