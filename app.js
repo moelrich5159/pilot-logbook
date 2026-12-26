@@ -1586,25 +1586,34 @@
     Array.prototype.forEach.call(document.querySelectorAll('#logModeSwitch .modebtn'), function (b) {
       b.classList.toggle('active', b.dataset.logmode === mode);
     });
+    var cap = $('logModeCaption');
+    if (cap) cap.textContent = mode === 'split' ? 'One flight split across PIC/SIC or multiple legs/missions.' : 'One flight logged as a single sortie.';
     if (mode === 'split') {
       if (state.editingId) resetForm();
       if (!splitRows.length) { splitRows = [newSplitRow('Ferry'), newSplitRow('Fire')]; }
       renderSplitRows();
     }
   }
-  function newSplitRow(kind) { return { kind: kind || 'Fire', hrs: '', bucket: false, tanked: false, hooks: '', drops: '', note: '' }; }
+  function newSplitRow(kind) { return { kind: kind || 'Fire', hrs: '', bucket: false, tanked: false, hooks: '', drops: '', note: '', role: 'PIC', route: '', start: '', stop: '' }; }
   function renderSplitRows() {
     var html = splitRows.map(function (r, i) {
       var kinds = ['Ferry', 'Fire', 'Maintenance Test Flight', 'Other', 'Recon'].map(function (k) {
         return '<option' + (k === r.kind ? ' selected' : '') + '>' + k + '</option>';
       }).join('');
+      var role = r.role === 'SIC' ? 'SIC' : 'PIC';
       return '<div class="card sprow" data-i="' + i + '">' +
-        '<div class="sphead"><strong>Sortie ' + (i + 1) + '</strong>' +
-        (splitRows.length > 1 ? '<button type="button" class="linkbtn spremove" data-i="' + i + '">Remove</button>' : '') + '</div>' +
+        '<div class="sphead"><strong>Leg ' + (i + 1) + '</strong>' +
+        (splitRows.length > 1 ? '<button type="button" class="spremove" data-i="' + i + '" aria-label="Remove leg ' + (i + 1) + '">\u00d7</button>' : '') + '</div>' +
         '<div class="grid2">' +
-          '<label class="field"><span>Sortie Type</span><select class="spkind" data-i="' + i + '">' + kinds + '</select></label>' +
-          '<label class="field"><span>Flight Time (hrs)</span><input type="number" class="sphrs" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.hrs) + '"></label>' +
+          '<label class="field"><span>Mission</span><select class="spkind" data-i="' + i + '">' + kinds + '</select></label>' +
+          '<label class="field"><span>Role</span><select class="sprole" data-i="' + i + '"><option' + (role === 'PIC' ? ' selected' : '') + '>PIC</option><option' + (role === 'SIC' ? ' selected' : '') + '>SIC</option></select></label>' +
         '</div>' +
+        '<div class="grid2">' +
+          '<label class="field"><span>Start Hobbs <small>(optional)</small></span><input type="number" class="spstart" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.start || '') + '"></label>' +
+          '<label class="field"><span>Stop Hobbs <small>(optional)</small></span><input type="number" class="spstop" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.stop || '') + '"></label>' +
+        '</div>' +
+        '<label class="field"><span>Duration (hrs)</span><input type="number" class="sphrs" data-i="' + i + '" inputmode="decimal" step="0.1" min="0" placeholder="0.0" value="' + esc(r.hrs) + '"></label>' +
+        '<label class="field"><span>Route / Mission</span><input type="text" class="sproute" data-i="' + i + '" maxlength="80" placeholder="e.g. KBJC \u2013 FIRE \u2013 KBJC" value="' + esc(r.route || '') + '"></label>' +
         '<label class="field spnotefield"><span>Note / custom sortie</span><input type="text" class="spnote" data-i="' + i + '" maxlength="120" placeholder="' + (r.kind === 'Other' ? 'Describe sortie\u2026' : 'Note / custom sortie (optional)') + '" value="' + esc(r.note || '') + '"></label>' +
         '<div class="missionchecks">' +
           '<label class="missioncheck' + (r.bucket ? ' on' : '') + '"><input type="checkbox" class="spbucket" data-i="' + i + '"' + (r.bucket ? ' checked' : '') + '><span>Long Line / Bucket</span></label>' +
@@ -1629,7 +1638,9 @@
     var alloc = splitAllocated();
     var rem = Math.round((day - alloc) * 10) / 10;
     box.classList.remove('ok', 'over', 'under');
-    if (!(day > 0)) { box.textContent = 'Enter the day total.'; return rem; }
+    var badge = $('spTotalBadge');
+    if (badge) badge.innerHTML = 'TOTAL FLIGHT TIME <b>' + fmt(alloc) + '</b> hr';
+    if (!(day > 0)) { box.textContent = 'Legs total ' + fmt(alloc) + ' hr. Enter the day total to check the split.'; return rem; }
     if (Math.abs(rem) < 0.05) { box.textContent = '0.0 hrs left \u00b7 all ' + fmt(day) + ' hrs allocated'; box.classList.add('ok'); }
     else if (rem > 0) { box.textContent = fmt(rem) + ' hrs left to allocate (' + fmt(alloc) + ' of ' + fmt(day) + ')'; box.classList.add('under'); }
     else { box.textContent = fmt(-rem) + ' hrs over the day total (' + fmt(alloc) + ' of ' + fmt(day) + ')'; box.classList.add('over'); }
@@ -1640,6 +1651,19 @@
     var i = t.dataset ? +t.dataset.i : NaN;
     if (isNaN(i) || !splitRows[i]) return;
     if (t.classList.contains('sphrs')) { splitRows[i].hrs = t.value; updateSplitRemain(); return; }
+    if (t.classList.contains('spstart') || t.classList.contains('spstop')) {
+      if (t.classList.contains('spstart')) splitRows[i].start = t.value; else splitRows[i].stop = t.value;
+      var a = parseFloat(splitRows[i].start), b = parseFloat(splitRows[i].stop);
+      if (isFinite(a) && isFinite(b) && b >= a) {
+        splitRows[i].hrs = fmt(b - a);
+        var hrsEl = t.closest('.sprow') && t.closest('.sprow').querySelector('.sphrs');
+        if (hrsEl) hrsEl.value = splitRows[i].hrs;
+      }
+      updateSplitRemain();
+      return;
+    }
+    if (t.classList.contains('sprole')) { splitRows[i].role = t.value === 'SIC' ? 'SIC' : 'PIC'; return; }
+    if (t.classList.contains('sproute')) { splitRows[i].route = t.value; return; }
     else if (t.classList.contains('spbucket')) {
       splitRows[i].bucket = t.checked;
       renderSplitRows(); return;
@@ -1697,8 +1721,8 @@
       var note = String(r.note || '').trim();
       var e = normalizeEntry({
         id: uid() + '-' + (i + 1),
-        date: date, aircraftType: type, category: fw ? 'Fixed Wing' : 'Rotorcraft', tail: tail, route: route,
-        totalHrs: hrs, pic: fw ? 0 : hrs, sic: 0,
+        date: date, aircraftType: type, category: fw ? 'Fixed Wing' : 'Rotorcraft', tail: tail, route: String(r.route || '').trim() || route,
+        totalHrs: hrs, pic: (fw || r.role === 'SIC') ? 0 : hrs, sic: (!fw && r.role === 'SIC') ? hrs : 0,
         longLine: bucket > 0, longLineHrs: bucket, tankedHrs: tanked, hooks: int(r.hooks), drops: int(r.drops),
         fire: r.kind === 'Fire' || bucket > 0 || tanked > 0 || int(r.drops) > 0,
         remarks: 'Sortie ' + (i + 1) + ' of ' + n + ' \u00b7 ' + r.kind + (note ? ' \u00b7 ' + note : '') + ' \u00b7 day total ' + fmt(day),
@@ -5737,6 +5761,203 @@
     var c = (clouds || []).filter(function (x) { return /BKN|OVC|VV/.test(x.cover || ''); })[0];
     return c ? c.cover + ' ' + (c.base !== null && c.base !== undefined ? Number(c.base).toLocaleString() + ' ft' : '') : ((clouds || []).length ? 'No ceiling' : 'CLR');
   }
+
+  // v36.2: auto weather brief when a 3- or 4-character airport / helibase identifier is entered.
+  var briefTimer = null;
+  var briefSeq = 0;
+  function briefPaDa(elevFt, altimInHg, tempC) {
+    elevFt = parseFloat(elevFt); altimInHg = parseFloat(altimInHg); tempC = parseFloat(tempC);
+    if (!isFinite(elevFt) || !isFinite(altimInHg) || !isFinite(tempC) || altimInHg <= 0) return null;
+    var pa = Math.round(elevFt + (29.92 - altimInHg) * 1000);
+    var da = Math.round(pa + 120 * (tempC - (15 - (2 * elevFt / 1000))));
+    return { pa: pa, da: da };
+  }
+  function briefAirport(id) {
+    id = String(id || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,4}$/.test(id)) return null;
+    apList();
+    var a = AP_MAP[id] || null;
+    if (!a && id.length === 3) a = AP_MAP['K' + id] || null;
+    if (!a && id.length === 4 && id.charAt(0) === 'K') a = AP_MAP[id.slice(1)] || null;
+    return a || null;
+  }
+  function briefMetarId(id, ap) {
+    id = String(id || '').trim().toUpperCase();
+    if (ap && ap.src === 'ICAO' && /^[A-Z0-9]{4}$/.test(ap.icao)) return ap.icao;
+    if (id.length === 3) return 'K' + id;
+    return id;
+  }
+  function parseMetarTempC(raw) {
+    var m = String(raw || '').match(/\s(M?\d{2})\/(M?\d{2})?\s/);
+    if (!m) return null;
+    var t = m[1].charAt(0) === 'M' ? -parseInt(m[1].slice(1), 10) : parseInt(m[1], 10);
+    return isFinite(t) ? t : null;
+  }
+  function parseMetarAltim(raw) {
+    var m = String(raw || '').match(/\sA(\d{4})\b/);
+    return m ? parseInt(m[1], 10) / 100 : null;
+  }
+  function briefWindText(metar) {
+    if (!metar) return '';
+    if (metar.wspd === null || metar.wspd === undefined || metar.wspd === '') return '';
+    var dir = metar.wdir === 'VRB' || metar.wdir === 0 ? (metar.wdir === 0 ? 'VRB' : 'VRB') : metar.wdir;
+    return String(dir) + '/' + String(metar.wspd) + (metar.wgst ? 'G' + String(metar.wgst) : '') + ' kt';
+  }
+  function briefSummaryHtml() {
+    var w = wxStore();
+    var b = w.brief || {};
+    var m = w.manual || {};
+    var id = (m.station || b.id || '').toUpperCase();
+    var elev = m.elev !== undefined && m.elev !== '' ? m.elev : (b.elevFt !== null && b.elevFt !== undefined ? b.elevFt : '');
+    var altim = m.altim !== undefined && m.altim !== '' ? m.altim : '';
+    var tempC = m.tempC !== undefined && m.tempC !== '' ? m.tempC : '';
+    var da = briefPaDa(elev, altim, tempC);
+    var metar = w.metar || null;
+    var station = b.metarId || id;
+    var html = '<div class="wxbrief" id="wxBriefAuto">';
+    html += '<div class="wxbriefgrid">' +
+      '<div><span>Field Elevation</span><b id="wxBriefElev">' + (elev === '' ? '—' : esc(elev) + ' ft MSL') + '</b></div>' +
+      '<div><span>Pressure Altitude</span><b id="wxBriefPa">' + (da ? da.pa.toLocaleString() + ' ft' : '—') + '</b></div>' +
+      '<div><span>Density Altitude</span><b id="wxBriefDa">' + (da ? da.da.toLocaleString() + ' ft' : '—') + '</b></div>' +
+      '</div>';
+    if (b.wind) html += '<div class="wxline" id="wxBriefWind">Wind / Gusts: <b>' + esc(b.wind) + '</b></div>';
+    if (metar && metar.raw && b.online) html += '<div class="wxraw" id="wxBriefRaw">' + esc(metar.raw) + '</div>';
+    if (b.status) html += '<div class="muted small" id="wxBriefStatus">' + esc(b.status) + '</div>';
+    if (id) {
+      html += '<div class="wxlinks">' +
+        '<a class="btn" id="wxBriefFf" href="foreflightmobile://maps/search?q=' + encodeURIComponent(station || id) + '">Open in ForeFlight</a>' +
+        '<a class="btn" id="wxBriefAwc" target="_blank" rel="noopener" href="https://aviationweather.gov/data/metar/?ids=' + encodeURIComponent(station || id) + '">NOAA AWC</a>' +
+        '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+  function refreshBriefDom() {
+    var box = $('wxBriefAuto');
+    if (!box) return;
+    var wrap = document.createElement('div');
+    wrap.innerHTML = briefSummaryHtml();
+    if (wrap.firstChild) box.replaceWith(wrap.firstChild);
+    var w = wxStore();
+    var m = w.manual || {};
+    if ($('wxElev') && document.activeElement !== $('wxElev') && m.elev !== undefined) $('wxElev').value = m.elev;
+    if ($('wxAltim') && document.activeElement !== $('wxAltim') && m.altim !== undefined) $('wxAltim').value = m.altim;
+    if ($('wxTemp') && document.activeElement !== $('wxTemp') && m.tempC !== undefined) $('wxTemp').value = m.tempC;
+    if ($('wxWind') && document.activeElement !== $('wxWind') && m.wind) $('wxWind').value = m.wind;
+    var elev = $('wxElev') ? $('wxElev').value : m.elev;
+    var altim = $('wxAltim') ? $('wxAltim').value : m.altim;
+    var tempC = $('wxTemp') ? $('wxTemp').value : m.tempC;
+    var da = briefPaDa(elev, altim, tempC);
+    if ($('wxDa')) $('wxDa').innerHTML = da ? 'Pressure Altitude <b>' + da.pa.toLocaleString() + ' ft</b> · Density Altitude <b id="wxDaVal">' + da.da.toLocaleString() + ' ft</b>' : 'Enter Field Elev, Altimeter and Temp to compute Density Altitude';
+  }
+  function applyBriefObservation(station, metar, source) {
+    var w = wxStore();
+    w.manual = w.manual || {};
+    w.brief = w.brief || {};
+    w.metar = metar;
+    w.station = station;
+    w.brief.online = true;
+    w.brief.metarId = station;
+    var wind = briefWindText(metar);
+    w.brief.wind = wind;
+    if (wind) w.manual.wind = wind;
+    if (metar.altimInHg) w.manual.altim = String(metar.altimInHg);
+    if (metar.temp !== null && metar.temp !== undefined && metar.temp !== '') w.manual.tempC = String(metar.temp);
+    w.brief.status = 'Live NOAA METAR from ' + source + '.' + ((w.manual.tempC === undefined || w.manual.tempC === '') ? ' No temperature in this observation — enter OAT to compute Density Altitude.' : '');
+    w.fetchedAt = Date.now();
+    saveWx(w);
+    refreshBriefDom();
+  }
+  function runBriefLookup() {
+    var el = $('wxStation');
+    if (!el) return;
+    var id = String(el.value || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,4}$/.test(id)) return;
+    var ap = briefAirport(id);
+    var w = wxStore();
+    w.manual = w.manual || {};
+    w.brief = w.brief || {};
+    w.manual.station = id;
+    w.brief.id = id;
+    var station = briefMetarId(id, ap);
+    w.brief.metarId = station;
+    if (ap && ap.elevFt !== null && ap.elevFt !== undefined) {
+      w.manual.elev = String(ap.elevFt);
+      w.brief.elevFt = ap.elevFt;
+      w.brief.name = ap.icao + ' ' + (ap.name || '');
+      w.brief.status = 'Field elevation ' + ap.elevFt + ' ft from offline database (' + w.brief.name + ').';
+    } else {
+      w.brief.elevFt = null;
+      w.brief.status = 'Identifier not in the offline airport / helibase database. Enter Field Elevation manually.';
+    }
+    saveWx(w);
+    refreshBriefDom();
+    if (!navigator.onLine) {
+      w = wxStore();
+      w.brief.online = false;
+      w.brief.status += ' Offline — enter Altimeter and OAT to compute PA & DA.';
+      saveWx(w);
+      refreshBriefDom();
+      return;
+    }
+    var seq = ++briefSeq;
+    var kmhToKt = function (v) { return v === null || v === undefined ? null : Math.round(v * 0.539957); };
+    wxFetchJson('https://api.weather.gov/stations/' + encodeURIComponent(station) + '/observations?limit=8').then(function (d) {
+      if (seq !== briefSeq) return null;
+      var feats = (d && d.features) || [];
+      if (!feats.length) throw new Error('no obs');
+      var p = feats[0].properties || {};
+      var raw = '';
+      feats.forEach(function (f) { if (!raw && f.properties && f.properties.rawMessage) raw = f.properties.rawMessage; });
+      var temp = p.temperature && p.temperature.value !== null && p.temperature.value !== undefined ? p.temperature.value : parseMetarTempC(raw);
+      var metar = {
+        raw: raw ? 'METAR ' + raw.replace(/^METAR\s+/, '') : station,
+        temp: temp,
+        wdir: p.windDirection ? p.windDirection.value : null,
+        wspd: p.windSpeed ? kmhToKt(p.windSpeed.value) : null,
+        wgst: p.windGust ? kmhToKt(p.windGust.value) : null,
+        altimInHg: parseMetarAltim(raw),
+        source: 'NOAA NWS station observation'
+      };
+      applyBriefObservation(station, metar, 'NOAA');
+      if (metar.temp === null || metar.temp === undefined) {
+        var ap2 = briefAirport(id);
+        if (!ap2) return null;
+        var lat = Math.round(ap2.lat * 10000) / 10000, lon = Math.round(ap2.lon * 10000) / 10000;
+        return wxFetchJson('https://api.weather.gov/points/' + lat + ',' + lon).then(function (pt) {
+          var hourly = pt && pt.properties && pt.properties.forecastHourly;
+          if (!hourly) throw new Error('no hourly');
+          return wxFetchJson(hourly);
+        }).then(function (h) {
+          if (seq !== briefSeq) return;
+          var per = h && h.properties && h.properties.periods && h.properties.periods[0];
+          if (!per) return;
+          var tempC = per.temperatureUnit === 'C' ? per.temperature : fToC(per.temperature);
+          var w2 = wxStore();
+          if (w2.manual.tempC === undefined || w2.manual.tempC === '') {
+            w2.manual.tempC = String(Math.round(tempC * 10) / 10);
+            w2.brief.status = 'Live NOAA METAR from NOAA. OAT filled from NOAA NWS hourly forecast.';
+            saveWx(w2);
+            refreshBriefDom();
+          }
+        });
+      }
+      return null;
+    }).catch(function () {
+      if (seq !== briefSeq) return;
+      var w3 = wxStore();
+      w3.brief = w3.brief || {};
+      w3.brief.online = false;
+      w3.brief.status = (w3.brief.status || '') + ' Live METAR unavailable (offline or blocked). Field elevation stays filled — enter Altimeter and OAT to compute PA & DA.';
+      saveWx(w3);
+      refreshBriefDom();
+    });
+  }
+  function scheduleBriefLookup() {
+    clearTimeout(briefTimer);
+    briefTimer = setTimeout(runBriefLookup, 400);
+  }
+
   function weatherCardHtml(act) {
     var w = wxStore();
     var loc = wxLocation();
@@ -5746,11 +5967,13 @@
     if (elev === '' && loc) { var la = airportByIcao(loc.station); if (la && la.elevFt !== null) elev = la.elevFt; }
     var altim = m.altim !== undefined && m.altim !== '' ? m.altim : (metar && metar.altimInHg ? metar.altimInHg : '');
     var tempC = m.tempC !== undefined && m.tempC !== '' ? m.tempC : (metar && metar.temp !== undefined && metar.temp !== null ? metar.temp : (nws ? nws.tempC : ''));
-    var da = densityAltitude(elev, altim, tempC);
+    var da = briefPaDa(elev, altim, tempC);
     var alerts = (w.alerts || []).slice().sort(function (a, b) { return (wxFireAlert(b) ? 1 : 0) - (wxFireAlert(a) ? 1 : 0); });
     var lat = loc ? (Math.round(loc.lat * 10000) / 10000) : '', lon = loc ? (Math.round(loc.lon * 10000) / 10000) : '';
     var ffq = (loc && loc.station) ? loc.station : (loc ? lat + ',' + lon : '');
     var html = '<div class="card dutycard" id="dutyWeatherCard"><h3 class="cardtitle">Weather · NOAA</h3>';
+    html += '<label class="field"><span>Airport / Helibase identifier (ICAO / FAA LID)</span><input type="text" id="wxStation" data-wxm="station" maxlength="4" autocapitalize="characters" autocomplete="off" value="' + esc(m.station || '') + '" placeholder="e.g. KSMN or SMN"></label>';
+    html += briefSummaryHtml();
     if (alerts.length) {
       html += '<div class="wxalerts" id="wxAlerts">' + alerts.map(function (a) {
         return '<div class="wxalert' + (wxFireAlert(a) ? ' fire' : '') + '"><b>' + esc(a.event) + '</b>' + (a.headline ? '<span>' + esc(a.headline) + '</span>' : '') + '</div>';
@@ -5787,10 +6010,7 @@
       '</div>' +
       '<label class="field"><span>TAF (manual paste)</span><textarea id="wxTafManual" data-wxm="taf" rows="2" maxlength="1200" placeholder="Paste TAF">' + esc(m.taf || '') + '</textarea></label>' +
       '<label class="field"><span>Spot / Fire Weather notes</span><textarea id="wxSpot" data-wxm="spot" rows="2" maxlength="400" placeholder="Spot forecast, smoke, winds aloft">' + esc(m.spot || '') + '</textarea></label>' +
-      '<div class="wxgrid">' +
-      '<label class="field"><span>Station override (ICAO)</span><input type="text" id="wxStation" data-wxm="station" maxlength="4" autocapitalize="characters" value="' + esc(m.station || '') + '" placeholder="e.g. KCYS"></label>' +
-      '<label class="field"><span>Coords override (lat, lon)</span><input type="text" id="wxCoords" maxlength="30" value="' + esc(m.lat !== undefined && m.lat !== '' ? m.lat + ', ' + m.lon : '') + '" placeholder="e.g. 41.15, -104.81"></label>' +
-      '</div>';
+      '<label class="field"><span>Coords override (lat, lon)</span><input type="text" id="wxCoords" maxlength="30" value="' + esc(m.lat !== undefined && m.lat !== '' ? m.lat + ', ' + m.lon : '') + '" placeholder="e.g. 41.15, -104.81"></label>';
     var done = !!(act.wx && act.wx.checked);
     html += '<button type="button" class="dutytoggle wxcheck' + (done ? ' on' : '') + '" id="wxCheckBtn" aria-pressed="' + done + '">' + (done ? '✓ ' : '') + 'Weather Brief Checked</button>';
     html += '<button type="button" class="btn primary dutybig" data-dutynext="pre">WEATHER DONE → PRE-FLIGHT / W&amp;B</button></div>';
@@ -6353,8 +6573,18 @@
         return;
       }
     });
+    root.addEventListener('input', function (ev) {
+      var t = ev.target;
+      if (!t || !t.closest || !t.closest('#dutyWeatherCard')) return;
+      if (t.id === 'wxStation') { scheduleBriefLookup(); return; }
+      if (t.id === 'wxElev' || t.id === 'wxAltim' || t.id === 'wxTemp') {
+        saveWxManualFromDom();
+        refreshBriefDom();
+      }
+    });
     root.addEventListener('change', function (ev) {
       saveDutyNotesFromDom();
+      if (ev.target && ev.target.id === 'wxStation') { runBriefLookup(); return; }
       if (ev.target && ev.target.closest && ev.target.closest('#dutyWeatherCard')) { saveWxManualFromDom(); renderDuty(); }
     });
     if (!dutyTimer) dutyTimer = setInterval(function () {

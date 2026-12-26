@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Fire Bug">
 <meta name="theme-color" content="#060c18">
-<link rel="stylesheet" href="./styles.css?v=36.1">
+<link rel="stylesheet" href="./styles.css?v=36.2">
 </head>
 <body class="dark">
 <div class="demobanner hidden" id="demoBanner" role="status">
@@ -71,9 +71,10 @@
       <button class="linkbtn hidden" id="cancelEditBtn" type="button">Cancel edit</button>
     </div>
     <div class="modeswitch" id="logModeSwitch" role="tablist" aria-label="Logging mode">
-      <button type="button" class="modebtn active" data-logmode="single" id="modeSingleBtn">Single Sortie</button>
-      <button type="button" class="modebtn" data-logmode="split" id="modeSplitBtn">Split Day Total</button>
+      <button type="button" class="modebtn active" data-logmode="single" id="modeSingleBtn">SINGLE SORTIE</button>
+      <button type="button" class="modebtn" data-logmode="split" id="modeSplitBtn">SPLIT FLIGHT</button>
     </div>
+    <p class="modecaption" id="logModeCaption">One flight logged as a single sortie.</p>
 
     <form id="flightForm" autocomplete="off" novalidate>
       <input type="hidden" id="entryId">
@@ -200,15 +201,16 @@
     <!-- Split Day Total: shares Date / Aircraft / Tail / Route with the form above -->
     <div id="splitPanel" class="hidden">
       <div class="card">
-        <h3 class="cardtitle">Split Day Total</h3>
-        <p class="muted small">Uses the Date, Aircraft Type, Tail and Route above. Enter the day's total flight time, then split it across sorties.</p>
+        <h3 class="cardtitle">Split Flight</h3>
+        <p class="muted small">One flight split across PIC/SIC or multiple legs/missions. Uses the Date, Aircraft Type, Tail and Route above.</p>
         <label class="field big"><span>Day Total Flight Time (hrs)</span><input type="number" id="spDayTotal" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+        <div class="splittotal" id="spTotalBadge" aria-live="polite">TOTAL FLIGHT TIME <b>0.0</b> hr</div>
         <div class="remainbox" id="spRemain" aria-live="polite">Enter the day total.</div>
       </div>
       <div id="spRows"></div>
-      <button type="button" class="btn block" id="spAddBtn">+ Add Sortie</button>
+      <button type="button" class="btn block" id="spAddBtn">+ ADD LEG</button>
       <div class="formwarn hidden" id="spWarn"></div>
-      <button type="button" class="btn primary bigbtn" id="spSaveBtn">Save All Sorties</button>
+      <button type="button" class="btn primary bigbtn" id="spSaveBtn">Save Split Flight</button>
     </div>
   </section>
 
@@ -990,11 +992,11 @@
   </div>
 </div>
 
-<script src="./airports-icao.js?v=36.1"></script>
-<script src="./part95.js?v=36.1"></script>
-<script src="./gps-convert.js?v=36.1"></script>
-<script src="./app.js?v=36.1"></script>
-<script src="./qrgen.js?v=36.1"></script>
-<script src="./hmgb.js?v=36.1"></script>
+<script src="./airports-icao.js?v=36.2"></script>
+<script src="./part95.js?v=36.2"></script>
+<script src="./gps-convert.js?v=36.2"></script>
+<script src="./app.js?v=36.2"></script>
+<script src="./qrgen.js?v=36.2"></script>
+<script src="./hmgb.js?v=36.2"></script>
 </body>
 </html>

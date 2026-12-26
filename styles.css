@@ -1271,3 +1271,15 @@ input[data-no-upper="1"],textarea[data-no-upper="1"],[data-no-upper="1"] input,[
 .dutystatusbtn.active{background:#ff5a1f;border-color:#ff5a1f;color:#fff}
 .dutystatusbtn.active small{color:#fff}
 .dutyhiststatus{color:#ffb089;font-weight:800}
+
+/* v36.2: split flight clarity + auto weather brief */
+.modecaption{margin:-4px 2px 12px;font-size:.86rem;font-weight:700;color:var(--muted)}
+.modebtn{min-height:52px;font-size:1rem;letter-spacing:.04em}
+.splittotal{margin:8px 0;border-radius:12px;padding:12px;text-align:center;font-weight:900;letter-spacing:.04em;border:2px solid #FB4F14;background:#1a120c;color:#fff}
+.splittotal b{font-size:1.35rem;color:#ffb089}
+.spremove{min-width:48px;min-height:48px;border-radius:12px;border:2px solid #ef4444;background:transparent;color:#fca5a5;font-size:1.6rem;font-weight:900;line-height:1}
+.wxbrief{margin:8px 0 12px;padding:10px;border:1px solid #5B7A9D;border-radius:12px}
+.wxbriefgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.wxbriefgrid span{display:block;font-size:.68rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.wxbriefgrid b{display:block;font-size:1.05rem;margin-top:2px}
+@media (max-width:520px){.wxbriefgrid{grid-template-columns:1fr}}
