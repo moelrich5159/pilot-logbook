@@ -1586,10 +1586,10 @@
       var ms = Math.max(0, Date.now() - t.startTime);
       $('ftTally').textContent = flightTallyText(ms);
       $('ftHrs').textContent = flightHrsText(ms);
-      $('ftWheels').textContent = 'Wheels Up ' + clockHM(t.startTime) + ' LCL';
+      $('ftWheels').textContent = 'Takeoff ' + clockHM(t.startTime) + ' LCL';
     } else if (stopped) {
       var done = Math.max(0, t.endTime - t.startTime);
-      $('ftDone').textContent = 'Flight Complete \u00b7 ' + flightDoneText(done) + ' (' + flightHrsText(done) + ') \u00b7 Wheels Up ' + clockHM(t.startTime) + ' \u2192 Down ' + clockHM(t.endTime) + ' LCL';
+      $('ftDone').textContent = 'Flight Complete \u00b7 ' + flightDoneText(done) + ' (' + flightHrsText(done) + ') \u00b7 Takeoff ' + clockHM(t.startTime) + ' \u2192 Land ' + clockHM(t.endTime) + ' LCL';
     }
   }
   function startFlightTimer() {
@@ -1609,7 +1609,49 @@
     renderOpsPreviewSafe();
     startFuelTicker();
     if (IS_DEMO) renderDemoStatus();
-    toast('Flight started \u00b7 Wheels Up ' + clockHM(now) + ' LCL');
+    toast('Takeoff stamped \u00b7 ' + clockHM(now) + ' LCL');
+  }
+  function parseTakeoffHHMM(raw) {
+    var digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length < 3 || digits.length > 4) return { err: 'Enter 24-hr time as HHMM (e.g. 1715 or 0630)' };
+    if (digits.length === 3) digits = '0' + digits;
+    var h = parseInt(digits.slice(0, 2), 10);
+    var m = parseInt(digits.slice(2, 4), 10);
+    if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return { err: 'Invalid time \u2014 use 24-hr HHMM (0000\u20132359)' };
+    var now = Date.now();
+    var d = new Date(now);
+    d.setHours(h, m, 0, 0);
+    var ts = d.getTime();
+    // Midnight rollover: if entered time is >12h ahead of now (e.g. 23:45 entered at 00:15), treat as yesterday.
+    if (ts > now + 12 * 3600000) ts -= 24 * 3600000;
+    if (ts > now + 60000) return { err: 'Takeoff time is in the future \u2014 check 24-hr HHMM' };
+    if (ts > now) ts = now;
+    return { ts: ts };
+  }
+  function setManualTakeoffTime(raw) {
+    var parsed = parseTakeoffHHMM(raw);
+    if (parsed.err) { toast(parsed.err); return false; }
+    var ts = parsed.ts;
+    var t = flightTimerState();
+    var stopped = !!t.startTime && !t.running && !!t.endTime && ts <= t.endTime;
+    saveFlightTimer({ running: !stopped, startTime: ts, endTime: stopped ? t.endTime : null });
+    var f = fuelState();
+    if (f.start !== '') {
+      f.startTime = ts;
+      if (f.checkTime && f.checkTime < ts) { f.checkTime = 0; f.current = ''; }
+      saveFuel(f);
+    }
+    if (typeof unlockCockpitAudio === 'function') unlockCockpitAudio();
+    if (typeof resetCockpitAlerts === 'function') resetCockpitAlerts(false);
+    renderFlightTimer();
+    renderFuel();
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+    if (typeof checkCockpitAlerts === 'function') checkCockpitAlerts();
+    renderOpsPreviewSafe();
+    startFuelTicker();
+    if (IS_DEMO) renderDemoStatus();
+    toast('Takeoff time set \u00b7 ' + clockHM(ts) + ' LCL');
+    return true;
   }
   function endFlightTimer() {
     var t = flightTimerState();
@@ -1642,6 +1684,9 @@
   function initFlightTimer() {
     if (!$('flightTimerCard')) return;
     $('ftStartBtn').addEventListener('click', startFlightTimer);
+    if ($('ftSetTakeoffBtn')) $('ftSetTakeoffBtn').addEventListener('click', function () { openKeypad('takeoff'); });
+    if ($('ftEditTakeoffBtn')) $('ftEditTakeoffBtn').addEventListener('click', function () { openKeypad('takeoff'); });
+    if ($('ftEditStoppedBtn')) $('ftEditStoppedBtn').addEventListener('click', function () { openKeypad('takeoff'); });
     $('ftEndBtn').addEventListener('click', endFlightTimer);
     $('ftResetBtn').addEventListener('click', function () {
       if (flightTimerState().startTime && !confirm('Reset Flight Timer? This clears the active flight clock.')) return;
@@ -1914,20 +1959,31 @@
     rtb: { label: 'RTB / TIME TO FIRE (MIN)', input: 'fbRtbMin', decimal: false },
     hobbsStart: { label: 'START HOBBS', input: 'opsHobbsStart', decimal: true },
     hobbsEnd: { label: 'END HOBBS', input: 'opsHobbsEnd', decimal: true },
-    alt: { label: 'ALTITUDE (FT)', input: 'fbAlt', decimal: false }
+    alt: { label: 'ALTITUDE (FT)', input: 'fbAlt', decimal: false },
+    takeoff: { label: 'TAKEOFF TIME (24H HHMM)', input: null, decimal: false, time24: true }
   };
   var kp = { field: null, buf: '', fresh: true };
   function kpRender() {
+    var def = KP_FIELDS[kp.field];
+    if (def && def.time24) {
+      if (kp.buf === '') { $('kpValue').textContent = 'HH:MM'; return; }
+      var d = kp.buf.replace(/\D/g, '').slice(0, 4);
+      $('kpValue').textContent = d.length > 2 ? (d.slice(0, 2) + ':' + d.slice(2)) : d;
+      return;
+    }
     $('kpValue').textContent = kp.buf === '' ? '\u2014' : kp.buf;
   }
   function openKeypad(field) {
     var def = KP_FIELDS[field];
     if (!def || !$('cockpitPad')) return;
     kp.field = field; kp.fresh = true;
-    var v = $(def.input).value;
+    var v = def.input ? $(def.input).value : '';
     if (field === 'start' || field === 'current' || field === 'rtb') {
       var fs = fuelState();
       v = field === 'start' ? fs.start : field === 'current' ? fs.current : fs.rtbMin;
+    } else if (field === 'takeoff') {
+      var ft = flightTimerState();
+      v = ft.startTime ? clockHM(ft.startTime).replace(':', '') : '';
     }
     var eb = $('kpElapsedBtn');
     if (eb) {
@@ -1956,9 +2012,14 @@
       if (!def.decimal || kp.buf.indexOf('.') >= 0) return;
       kp.buf = (kp.buf === '' ? '0' : kp.buf) + '.';
     } else {
-      if (kp.buf.replace('.', '').length >= 7) return;
-      if (kp.buf === '0') kp.buf = '';
-      kp.buf += k;
+      if (def.time24) {
+        if (kp.buf.length >= 4) return;
+        kp.buf += k;
+      } else {
+        if (kp.buf.replace('.', '').length >= 7) return;
+        if (kp.buf === '0') kp.buf = '';
+        kp.buf += k;
+      }
     }
     kpRender();
     if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
@@ -1969,6 +2030,11 @@
     var v = kp.buf;
     if (v.charAt(v.length - 1) === '.') v = v.slice(0, -1);
     if (v !== '' && isNaN(parseFloat(v))) v = '';
+    if (field === 'takeoff') {
+      if (!setManualTakeoffTime(kp.buf)) return;
+      closeKeypad();
+      return;
+    }
     if (field === 'start') {
       if (v === '') { toast('Enter Start Fuel'); return; }
       setStartFuel(String(Math.round(parseFloat(v))));
@@ -3597,7 +3663,7 @@
     var timerBlk = hud.querySelector('.hudtimer');
     if (t.startTime && t.running) {
       $('hudTimerVal').textContent = flightTallyText(Math.max(0, Date.now() - t.startTime));
-      if (timerBlk) timerBlk.classList.remove('idle');
+      if (timerBlk) { timerBlk.classList.remove('idle'); timerBlk.title = 'Takeoff ' + clockHM(t.startTime) + ' LCL'; }
     } else if (t.startTime && t.endTime) {
       $('hudTimerVal').textContent = 'DONE ' + flightDoneText(Math.max(0, t.endTime - t.startTime));
       if (timerBlk) timerBlk.classList.remove('idle');

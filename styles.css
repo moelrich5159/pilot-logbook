@@ -770,3 +770,15 @@ body:not(.dark) .cockpithud{background:#07111E;color:#ffffff}
 /* ======================= v27: Rotor Vibration / Hard-Mount Protection ======================= */
 html,body{overscroll-behavior-y:none}
 .modal,.modalcard,.cockpitalert,.kp,.kpsheet{overscroll-behavior:contain}
+
+
+/* ======================= v28: Smashable TAKEOFF Button & Editable Takeoff Time ======================= */
+.ftstart{flex-direction:column;gap:3px;min-height:80px!important;padding:12px 14px}
+.ftstartmain{font-size:2.05rem;font-weight:900;letter-spacing:.08em;line-height:1.05}
+.ftstartsub{font-size:.82rem;font-weight:700;letter-spacing:.01em;opacity:.95;line-height:1.2}
+.ftsetbtn{display:flex;width:100%;margin-top:8px;min-height:48px;border-radius:12px;border:2px solid #5B7A9D!important;background:#0b162a!important;color:#e2e8f0!important;font-size:.95rem;font-weight:800}
+.ftsetbtn:active{background:#163154!important}
+.fteditto{min-height:36px!important;padding:4px 12px!important;border-radius:999px!important;border:2px solid #ffd400!important;background:#0b162a!important;color:#ffd400!important;font-size:.85rem!important;font-weight:900!important}
+.ftactions3{grid-template-columns:1fr 1fr 1fr}
+.ftactions3 .fteditto{min-height:52px!important;border-radius:14px!important;font-size:.95rem!important}
+@media (max-width:360px){.ftstartmain{font-size:1.75rem}.ftactions3{grid-template-columns:1fr 1fr}.ftactions3 .ftnew{grid-column:1 / -1}}

@@ -321,17 +321,22 @@
       </div>
     </div>
 
-    <!-- Start Flight / Live Flight Timer (v26) -->
+    <!-- Takeoff / Live Flight Timer (v28) -->
     <div class="card flighttimercard" id="flightTimerCard">
       <div class="ftidle" id="ftIdle">
-        <button type="button" class="btn ftstart" id="ftStartBtn">START FLIGHT</button>
+        <button type="button" class="btn ftstart" id="ftStartBtn">
+          <span class="ftstartmain">TAKEOFF</span>
+          <span class="ftstartsub">Tap at lift-off &middot; stamps local time &amp; starts clock</span>
+        </button>
+        <button type="button" class="btn ftsetbtn" id="ftSetTakeoffBtn">Or enter Takeoff Time (HH:MM)</button>
       </div>
       <div class="ftrunning hidden" id="ftRunning">
         <div class="fthead"><span class="ftlabel">FLIGHT TIMER</span><span class="ftlive" id="ftLiveTag">LIVE</span></div>
         <div class="fttally" id="ftTally">0m 00s</div>
         <div class="ftmeta">
           <span class="fthrs" id="ftHrs">0.0 hrs</span>
-          <span class="ftwheels" id="ftWheels">Wheels Up --:-- LCL</span>
+          <span class="ftwheels" id="ftWheels">Takeoff --:-- LCL</span>
+          <button type="button" class="btn fteditto" id="ftEditTakeoffBtn" aria-label="Edit Takeoff Time">Edit</button>
         </div>
         <div class="ftactions">
           <button type="button" class="btn ftend" id="ftEndBtn">End Flight</button>
@@ -340,8 +345,9 @@
       </div>
       <div class="ftstopped hidden" id="ftStopped">
         <div class="ftdone" id="ftDone">Flight Complete</div>
-        <div class="ftactions">
+        <div class="ftactions ftactions3">
           <button type="button" class="btn ftresume" id="ftResumeBtn">Resume</button>
+          <button type="button" class="btn fteditto" id="ftEditStoppedBtn">Edit Takeoff</button>
           <button type="button" class="btn ftnew" id="ftNewBtn">New Flight</button>
         </div>
       </div>
