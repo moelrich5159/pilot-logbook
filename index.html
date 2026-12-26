@@ -126,6 +126,10 @@
           <label class="field"><span>Total Hooks</span><input type="number" id="fHooks" inputmode="numeric" step="1" min="0" placeholder="0"></label>
           <label class="field"><span>Drops per Sortie</span><input type="number" id="fDrops" inputmode="numeric" step="1" min="0" placeholder="0"></label>
         </div>
+        <div class="grid2 mtnaltrow">
+          <label class="field"><span>Altitude (ft)</span><input type="number" id="fAlt" inputmode="numeric" step="100" min="0" placeholder="e.g. 6000"></label>
+          <button type="button" class="mtnpill" id="fMountainBtn" aria-pressed="false"><span class="mtnname" id="fMountainLabel">Mountain (14 CFR 95)</span><span class="mtnwhy" id="fMountainWhy">Auto: altitude &ge; 5,000 ft or Part 95 GPS &middot; tap to change</span></button>
+        </div>
       </div>
 
       <details class="card morefields singleonly" id="moreFields">
@@ -537,6 +541,7 @@
     <div class="card" id="opsLogCard">
       <h3 class="cardtitle">Log This Flight</h3>
       <div class="opspreview" id="opsPreview" aria-live="polite"></div>
+      <button type="button" class="mtnpill" id="opsMountainBtn" aria-pressed="false"><span class="mtnname" id="opsMountainLabel">Mountain (14 CFR 95)</span><span class="mtnwhy" id="opsMountainWhy">Auto: altitude &ge; 5,000 ft or Part 95 GPS &middot; tap to change</span></button>
       <div class="formwarn hidden" id="opsLogWarn"></div>
       <button type="button" class="btn primary bigbtn opslogbtn" id="opsLogBtn">Log Flight</button>
       <div class="btnrow">
@@ -872,6 +877,7 @@
   </div>
 </div>
 
+<script src="./part95.js"></script>
 <script src="./gps-convert.js"></script>
 <script src="./app.js"></script>
 </body>

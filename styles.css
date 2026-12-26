@@ -905,3 +905,14 @@ body.dark .fdpill.mission{background:#3a1505;color:#ffb08a;border-color:#ff5a1f}
 
 /* v30 sunlight: Local badge was dark text on a black (--line) pill */
 body:not(.dark) .badge.local{background:#e2e8f0;color:#0f172a;border:1px solid #000}
+
+/* v31: Mountain (14 CFR 95) auto pill */
+.mtnpill{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;width:100%;min-height:58px;margin:0 0 10px;padding:8px 14px;border-radius:14px;border:2px solid #64748b;background:transparent;color:#e5e7eb;font:inherit;text-align:left;cursor:pointer;touch-action:manipulation}
+.mtnpill .mtnname{font-weight:900;font-size:1.05rem;letter-spacing:.01em}
+.mtnpill .mtnwhy{font-size:.82rem;font-weight:700;opacity:.85}
+.mtnpill.on{border-color:#ff5a1f;background:rgba(255,90,31,.22);color:#fff}
+.mtnpill.on .mtnname::before{content:"\2713  "}
+body:not(.dark) .mtnpill{color:#000;border-color:#000;background:#fff}
+body:not(.dark) .mtnpill.on{border-color:#c2410c;background:#ffe3d3;color:#000}
+.mtnaltrow{align-items:end;margin-top:8px}
+.mtnaltrow .mtnpill{margin:0;min-height:56px}

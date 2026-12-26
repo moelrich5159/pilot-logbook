@@ -328,9 +328,12 @@
     formOrig = null;
     $('fBucketChk').checked = false; $('fTankedChk').checked = false;
     owManual = false; owAutoApplied = false;
+    formMtnOv = ''; formMtnAuto = false;
+    if ($('fAlt')) $('fAlt').value = '';
     $('fHobbsStart').value = ''; $('fHobbsEnd').value = '';
     prefillFormHobbs();
     updateFormMissionState();
+    if (typeof syncFormAutoMountain === 'function') syncFormAutoMountain();
   }
   function setVal(id, v) { $(id).value = (v === 0 || v) ? v : ''; }
   function loadEntryIntoForm(e) {
@@ -363,6 +366,8 @@
     if (state.logMode === 'split') setLogMode('single');
     $('moreFields').open = !!(e.mtp || e.alaska || e.hoist || e.overwater || e.mountain || e.sic);
     owManual = true; // editing an existing entry: keep its saved Overwater as-is
+    formMtnOv = ''; formMtnAuto = false;
+    if ($('fAlt')) { $('fAlt').value = e.altitudeFt ? e.altitudeFt : ''; paintMtnPill('fMountainBtn', 'fMountainLabel', 'fMountainWhy', formMountainEval()); }
     owAutoApplied = false;
     $('logTitle').textContent = 'Edit Flight';
     $('saveBtn').textContent = 'Update Flight';
@@ -438,7 +443,7 @@
       longLine: $('fBucketChk').checked,
       longLineHrs: missionHrsFromCheck($('fBucketChk').checked, num($('fTotal').value), 'bucket'),
       lineLength: $('fLongLine').checked ? $('fLineLength').value : '',
-      mountain: $('fMountain').checked, mountainHrs: $('fMountain').checked ? num($('fMountainHrs').value) : 0,
+      mountain: $('fMountain').checked, mountainHrs: $('fMountain').checked ? (num($('fMountainHrs').value) || num($('fTotal').value)) : 0,
       externalLoad: $('fExternalLoad').checked, externalLoadHrs: $('fExternalLoad').checked ? num($('fExternalLoadHrs').value) : 0,
       hoist: $('fHoist').checked, fire: $('fFire').checked, alaska: $('fAlaska').checked, combat: false,
       tankedHrs: missionHrsFromCheck($('fTankedChk').checked, num($('fTotal').value), 'tanked'), hooks: int($('fHooks').value), drops: int($('fDrops').value),
@@ -456,7 +461,13 @@
       }
     }
     applyFormAutoOverwater(e);
+    if (!state.editingId && !formMtnOv && formMountainEval().on) {
+      e.mountain = true;
+      if (!(e.mountainHrs > 0)) e.mountainHrs = e.totalHrs;
+    }
     if (state.editingId && formOrig) { e.altitudeFt = formOrig.altitudeFt; e.fuelBurnRate = formOrig.fuelBurnRate; }
+    if ($('fAlt') && $('fAlt').value !== '') e.altitudeFt = int($('fAlt').value);
+    else if ($('fAlt') && !state.editingId) e.altitudeFt = 0;
     // Fast fire logging: a new rotorcraft sortie with PIC and SIC left blank is logged as PIC.
     if (!state.editingId && !e.pic && !e.sic && e.totalHrs > 0 && e.category !== 'Fixed Wing') e.pic = e.totalHrs;
     applyMissionExternalLoad(e);
@@ -511,6 +522,8 @@
     opsDraftPending = false;
     resetForm();
     if (fromOps) clearOpsSortieAfterLog(e);
+    else if (!wasEdit) { formMtnOv = ''; formMtnAuto = false; }
+    syncFormAutoMountain();
     updateSyncPill();
     var msg = (wasEdit ? 'Flight updated' : 'Flight saved') + ' · ' + fmt(e.totalHrs) + ' hrs ' + e.aircraftType;
     if (syncConfigured() && state.settings.autoSync && navigator.onLine) {
@@ -2653,6 +2666,123 @@
     $('opsBucketChk').closest('.missioncheck').classList.toggle('on', b);
     $('opsTankedChk').closest('.missioncheck').classList.toggle('on', t);
   }
+  // ======================= v31: automatic Mountain time (FAA 14 CFR Part 95 Subpart B + altitude >= 5,000 ft) =======================
+  // Applies to newly logged flights only; saved / reconciled entries are never rewritten.
+  var MTN_OV_LS = 'hlog.mountainOverride.v1';   // Flight Ops pilot override for this sortie: 'on' | 'off' | ''
+  var MTN_GPS_LS = 'hlog.sortieGps.v1';         // last valid GPS Converter coordinate for this sortie
+  var MTN_ALT_FT = 5000;
+  var formMtnOv = '';
+  var formMtnAuto = false;
+  function mtnOpsOverride() { var v = load(MTN_OV_LS, ''); return v === 'on' || v === 'off' ? v : ''; }
+  function mtnSortieGps() { var g = load(MTN_GPS_LS, null); return g && isFinite(g.lat) && isFinite(g.lon) ? g : null; }
+  function mtnGpsZone() {
+    var g = mtnSortieGps();
+    if (!g || typeof isPart95Mountainous !== 'function') return null;
+    var r = isPart95Mountainous(g.lat, g.lon);
+    return r && r.inZone ? r : null;
+  }
+  function evaluateMountainTime(altFt, override) {
+    var alt = int(altFt);
+    var zone = mtnGpsZone();
+    var auto = alt >= MTN_ALT_FT || !!zone;
+    var on = override === 'on' ? true : override === 'off' ? false : auto;
+    var reason = '';
+    if (on) {
+      if (override === 'on' && !auto) reason = 'manual';
+      else if (alt >= MTN_ALT_FT) reason = 'alt';
+      else if (zone) reason = 'gps';
+      else reason = 'manual';
+    } else if (override === 'off' && auto) reason = 'manual-off';
+    return { on: on, auto: auto, reason: reason, alt: alt, zone: zone, override: override || '' };
+  }
+  function mtnLabel(ev) {
+    if (!ev.on) return 'Mountain (14 CFR 95)';
+    if (ev.reason === 'alt') return 'Mountain (' + ev.alt.toLocaleString() + ' ft)';
+    if (ev.reason === 'gps') return 'Mountain (14 CFR 95)';
+    return 'Mountain (manual)';
+  }
+  function mtnWhy(ev) {
+    if (ev.on && ev.reason === 'alt') return 'Auto: altitude ' + ev.alt.toLocaleString() + ' ft is at or above 5,000 ft' + (ev.zone ? ' \u00b7 ' + ev.zone.zoneName : '');
+    if (ev.on && ev.reason === 'gps') return 'Auto: GPS in ' + ev.zone.zoneName + ' Designated Mountainous Area';
+    if (ev.on) return 'Set manually for this flight \u00b7 tap to turn off';
+    if (ev.reason === 'manual-off') return 'Turned off manually for this flight \u00b7 tap to turn on';
+    return 'Auto: altitude \u2265 5,000 ft or Part 95 GPS \u00b7 tap to change';
+  }
+  function mtnPreviewText(ev) {
+    if (!ev.on) return '';
+    if (ev.reason === 'alt') return 'Mountain (' + ev.alt.toLocaleString() + ' ft)';
+    if (ev.reason === 'gps') return 'Mountain (14 CFR 95)';
+    return 'Mountain';
+  }
+  function paintMtnPill(btnId, labelId, whyId, ev) {
+    var b = $(btnId); if (!b) return;
+    b.classList.toggle('on', ev.on);
+    b.setAttribute('aria-pressed', ev.on ? 'true' : 'false');
+    $(labelId).textContent = mtnLabel(ev);
+    $(whyId).textContent = mtnWhy(ev);
+  }
+  function opsMountainEval() { return evaluateMountainTime($('fbAlt') ? $('fbAlt').value : '', mtnOpsOverride()); }
+  function renderOpsMountain() { if ($('opsMountainBtn')) paintMtnPill('opsMountainBtn', 'opsMountainLabel', 'opsMountainWhy', opsMountainEval()); }
+  function toggleOpsMountain() {
+    var ev = opsMountainEval();
+    save(MTN_OV_LS, ev.on ? 'off' : 'on');
+    renderOpsMountain(); renderOpsPreview();
+  }
+  function formMountainEval() {
+    if (state.editingId) return { on: $('fMountain').checked, auto: false, reason: $('fMountain').checked ? 'manual' : '', alt: int($('fAlt') ? $('fAlt').value : ''), zone: null, override: '' };
+    return evaluateMountainTime($('fAlt') ? $('fAlt').value : '', formMtnOv);
+  }
+  // Auto-checks / unchecks the Log tab Mountain box for new flights, unless the pilot overrode it.
+  function syncFormAutoMountain() {
+    if (!$('fMountainBtn')) return;
+    if (!state.editingId && !formMtnOv) {
+      var ev = evaluateMountainTime($('fAlt').value, '');
+      if (ev.on) {
+        $('fMountain').checked = true;
+        var tot = $('fTotal').value;
+        if (!$('fMountainHrs').value || formMtnAuto) $('fMountainHrs').value = tot || '';
+        formMtnAuto = true;
+      } else if (formMtnAuto) {
+        $('fMountain').checked = false;
+        $('fMountainHrs').value = '';
+        formMtnAuto = false;
+      }
+      refreshToggleUI();
+    }
+    paintMtnPill('fMountainBtn', 'fMountainLabel', 'fMountainWhy', formMountainEval());
+  }
+  function toggleFormMountain() {
+    var on = !$('fMountain').checked;
+    $('fMountain').checked = on;
+    if (on) { if (!$('fMountainHrs').value) $('fMountainHrs').value = $('fTotal').value || ''; }
+    else $('fMountainHrs').value = '';
+    if (!state.editingId) formMtnOv = on ? 'on' : 'off';
+    formMtnAuto = false;
+    refreshToggleUI();
+    paintMtnPill('fMountainBtn', 'fMountainLabel', 'fMountainWhy', formMountainEval());
+  }
+  function mtnRememberGps(lat, lon) {
+    if (!isFinite(lat) || !isFinite(lon)) return;
+    save(MTN_GPS_LS, { lat: lat, lon: lon, t: Date.now() });
+    renderOpsMountain(); renderOpsPreview(); syncFormAutoMountain();
+  }
+  function clearMountainSortie() {
+    save(MTN_OV_LS, ''); save(MTN_GPS_LS, null);
+    formMtnOv = ''; formMtnAuto = false;
+    renderOpsMountain();
+  }
+  function initMountain() {
+    if ($('opsMountainBtn')) $('opsMountainBtn').addEventListener('click', toggleOpsMountain);
+    if ($('fMountainBtn')) $('fMountainBtn').addEventListener('click', toggleFormMountain);
+    if ($('fAlt')) $('fAlt').addEventListener('input', syncFormAutoMountain);
+    if ($('fbAlt')) $('fbAlt').addEventListener('input', renderOpsMountain);
+    $('fTotal').addEventListener('input', function () {
+      if (formMtnAuto && $('fMountain').checked) $('fMountainHrs').value = this.value || '';
+    });
+    renderOpsMountain();
+    syncFormAutoMountain();
+  }
+
   function opsSummaryParts() {
     var d = dipState();
     var c = dipCounts(d);
@@ -2678,6 +2808,9 @@
     else if (alt) parts.push(alt.toLocaleString() + ' ft');
     var ow = opsAutoOverwater(eft.valid ? eft.hrs : 0, d, c);
     if (ow > 0) parts.push('Overwater ' + fmt(ow));
+    var mt = mtnPreviewText(opsMountainEval());
+    if (mt) parts.push(mt);
+    if (typeof renderOpsMountain === 'function') renderOpsMountain();
     return parts;
   }
   function renderOpsPreview() {
@@ -2730,6 +2863,7 @@
       altitudeFt: int($('fbAlt').value), fuelBurnRate: currentBurnRate(),
       remarks: opsRemarks(), syncedAt: '', dirty: true
     });
+    if (opsMountainEval().on) { e.mountain = true; e.mountainHrs = hrs; }
     applyMissionExternalLoad(e);
     return e;
   }
@@ -2759,6 +2893,8 @@
     renderDip();
     renderOpsPreview();
     if (typeof resetChecklist === 'function') resetChecklist();
+    clearMountainSortie();
+    renderOpsPreview();
   }
   function logOpsFlight() {
     var warn = $('opsLogWarn');
@@ -2818,10 +2954,18 @@
     if (rem) { var cur = $('fRemarks').value.trim(); $('fRemarks').value = cur ? cur + '\n' + rem : rem; }
     opsDraftPending = true;
     owManual = false; owAutoApplied = false;
+    // v31: carry Altitude and the Mountain decision (auto or pilot override) into the Log Flight form.
+    $('fAlt').value = $('fbAlt').value || '';
+    var mev = opsMountainEval();
+    formMtnOv = mev.override;
+    formMtnAuto = false;
+    if (mev.on) { $('fMountain').checked = true; $('fMountainHrs').value = $('fTotal').value || ''; formMtnAuto = !mev.override; }
+    else if (mev.override === 'off') { $('fMountain').checked = false; $('fMountainHrs').value = ''; }
     refreshToggleUI();
     updateFormMissionState();
     syncFormAutoOverwater();
     updateFormHobbsNote();
+    syncFormAutoMountain();
     toast('Loaded into Log Flight · adjust route, XC or Mountain, then Save Flight');
   }
   function initOps() {
@@ -3120,6 +3264,7 @@
     initFuel();
     initFlightTimer();
     initCockpitHud();
+    initMountain();
     initDip();
     initOps();
     initKeypad();
@@ -3209,6 +3354,12 @@
     });
     ['fHoist', 'fFire', 'fAlaska'].forEach(function (id) { $(id).addEventListener('change', function () { refreshToggleUI(); syncFormAutoOverwater(); }); });
     $('fOverwater').addEventListener('change', function () { owManual = true; owAutoApplied = false; });
+    $('fMountain').addEventListener('change', function () {
+      if (!state.editingId) formMtnOv = this.checked ? 'on' : 'off';
+      formMtnAuto = false;
+      paintMtnPill('fMountainBtn', 'fMountainLabel', 'fMountainWhy', formMountainEval());
+    });
+    $('fMountainHrs').addEventListener('input', function () { if (!state.editingId && $('fMountain').checked) { formMtnOv = 'on'; formMtnAuto = false; } });
     $('fOverwaterHrs').addEventListener('input', function () { owManual = true; owAutoApplied = false; });
     // If total time changes and a mission hours field still equals the old total, keep them matched.
     var lastTotal = '';
@@ -3431,6 +3582,7 @@
     $('gpsUtm').textContent = f.utm;
     $('gpsMgrs').textContent = f.mgrs;
     $('gpsResults').classList.remove('hidden');
+    if (typeof mtnRememberGps === 'function') mtnRememberGps(lat, lon);
     return f;
   }
   function gpsHide() { gps.result = null; $('gpsResults').classList.add('hidden'); }
@@ -3618,6 +3770,8 @@
     gps.source = 'split';
     $('gpsSaveMsg').textContent = '';
     gps.interps = []; gpsHide(); renderGpsChips();
+    // Clearing the converter drops this sortie's GPS coordinate from the Mountain check.
+    save(MTN_GPS_LS, null); renderOpsMountain(); renderOpsPreview(); syncFormAutoMountain();
     gpsSetStatus('Enter a coordinate in any format.', false);
     gpsSetActive(gpsModeFields()[0], true);
   }
