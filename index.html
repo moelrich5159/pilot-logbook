@@ -35,6 +35,25 @@
   </div>
 </header>
 
+<!-- Sticky Top Flight & Bug-Out Cockpit HUD (v27) -->
+<div class="cockpithud hidden" id="cockpitHud" role="region" aria-label="Flight Timer and Bug-Out HUD">
+  <div class="hudinner">
+    <div class="hudblk hudtimer">
+      <span class="hudlbl">FLIGHT</span>
+      <span class="hudval" id="hudTimerVal">READY</span>
+    </div>
+    <div class="hudblk hudbugout" id="hudBugOutBlk">
+      <span class="hudlbl">BUG OUT</span>
+      <span class="hudval" id="hudBugOutVal">&mdash;</span>
+      <span class="hudcd hidden" id="hudBugOutCd"></span>
+    </div>
+    <div class="hudctrls">
+      <button type="button" class="hudbtn hudalarmbtn" id="hudAlarmBtn" aria-label="Set cockpit timer alarm">+ Alarm</button>
+      <button type="button" class="hudbtn hudmutebtn" id="hudMuteBtn" aria-label="Toggle alert sound" title="Toggle alert sound">&#128266;</button>
+    </div>
+  </div>
+</div>
+
 <main>
   <div class="seedbanner hidden" id="seedBanner">
     <span>Your reconciled logbook (1,721.3 hrs) is ready to load.</span>
@@ -271,7 +290,15 @@
 
     <!-- PHASE 1: PRE-FLIGHT (disappearing checklist) -->
     <div class="card phasecard" id="preflightCard">
-      <div class="phasehead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 7</span></div>
+      <div class="phasehead" id="preFullHead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 7</span></div>
+      <div class="presummary hidden" id="preSummaryBar">
+        <span class="presumtxt" id="preSummaryTxt">&#10003; Pre-Flight 7/7</span>
+        <div class="presumrigs">
+          <button type="button" class="presumpill" id="preSumBucket" aria-pressed="false">Bucket</button>
+          <button type="button" class="presumpill" id="preSumTanked" aria-pressed="false">Tanked</button>
+        </div>
+        <button type="button" class="btn small presumedit" id="preEditBtn">Edit</button>
+      </div>
       <div class="cklist" id="preList">
         <div class="ckrow" data-ck="logbook" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Logbook</span></div>
         <div class="ckrow" data-ck="preflight" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Preflight</span></div>
@@ -466,8 +493,17 @@
       </div>
     </div>
 
-    <!-- BOTTOM: Aircraft & Tail strip (out of the way while flying) -->
+    <!-- BOTTOM: Aircraft & Tail strip (collapsed pill by default, 1-tap expand) -->
     <div class="card opsstrip" id="opsAircraftCard">
+      <div class="opsacbar" id="opsAcSummaryBar">
+        <div class="opsacinfo">
+          <span class="opsaclbl">AIRCRAFT</span>
+          <strong class="opsacval" id="opsAcSummaryVal">S-70</strong>
+          <span class="ftpills compact hidden" id="opsFtPillCompact" aria-live="polite"><strong id="opsFlightTimeCompact">&mdash;</strong> hrs</span>
+        </div>
+        <button type="button" class="btn small opsacbtn" id="opsAcToggleBtn" aria-expanded="false">Change</button>
+      </div>
+      <div class="opsacbody hidden" id="opsAcBody">
       <div class="opsstriprow">
         <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
         <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
@@ -484,6 +520,7 @@
           <input type="text" id="opsNewTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
           <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
         </div>
+      </div>
       </div>
       <input type="hidden" id="opsHobbsStart">
       <input type="hidden" id="opsHobbsEnd">
@@ -711,6 +748,12 @@
       <div class="statusbox" id="storageStatus"></div>
       <button type="button" class="btn danger" id="wipeBtn">Erase All Local Flights…</button>
     </div>
+
+    <div class="card" id="backupDemoCard">
+      <h3 class="cardtitle">Practice / Demo Mode</h3>
+      <p class="muted small">Test the flight timer, fuel burn, Bug-Out alerts, and logging in a sandboxed practice session without touching your real logbook.</p>
+      <a class="btn block" href="./?demo=1" id="openDemoLink">Open Demo Mode</a>
+    </div>
   </section>
 </main>
 
@@ -763,6 +806,47 @@
     </div>
   </div>
 </div>
+<!-- Quick Cockpit Timer Alarm Picker (v27) -->
+<div class="modal hidden" id="alarmPickerModal" role="dialog" aria-modal="true" aria-labelledby="alarmPickerTitle">
+  <div class="modalcard alarmcard">
+    <div class="viewhead" style="margin-top:0"><h3 class="cardtitle" id="alarmPickerTitle" style="margin:0">Cockpit Timer Alarm</h3><button type="button" class="linkbtn" id="alarmPickerClose">Close</button></div>
+    <div class="alarmactive hidden" id="alarmActiveBox">
+      <div class="alarmactivetxt" id="alarmActiveTxt"></div>
+      <button type="button" class="btn danger small" id="alarmCancelBtn">Cancel Alarm</button>
+    </div>
+    <div class="alarmpresets">
+      <button type="button" class="btn alarmpreset" data-alarm-min="15">15 min</button>
+      <button type="button" class="btn alarmpreset" data-alarm-min="30">30 min</button>
+      <button type="button" class="btn alarmpreset" data-alarm-min="45">45 min</button>
+    </div>
+    <div class="alarmlabels" id="alarmLabelChips">
+      <button type="button" class="pill active" data-alarm-lbl="Ops Normal">Ops Normal</button>
+      <button type="button" class="pill" data-alarm-lbl="Fuel Check">Fuel Check</button>
+      <button type="button" class="pill" data-alarm-lbl="Tanker Check">Tanker Check</button>
+      <button type="button" class="pill" data-alarm-lbl="Cockpit Timer">Custom</button>
+    </div>
+    <div class="alarmcustom">
+      <input type="number" inputmode="decimal" min="1" max="360" step="1" id="alarmCustomMin" placeholder="Custom min (e.g. 20)" aria-label="Custom alarm minutes">
+      <button type="button" class="btn primary" id="alarmCustomSetBtn">Set Alarm</button>
+    </div>
+  </div>
+</div>
+
+<!-- Dismissible Cockpit Alert Modal (v27 — stays open until acknowledged) -->
+<div class="cockpitalert hidden" id="cockpitAlertModal" role="alertdialog" aria-modal="true" aria-labelledby="caTitle" aria-describedby="caReason">
+  <div class="cacard" id="caCard">
+    <div class="cabadge" id="caBadge">COCKPIT ALERT</div>
+    <h2 class="catitle" id="caTitle">BUG OUT NOW — RTB</h2>
+    <p class="careason" id="caReason"></p>
+    <div class="cagrid">
+      <div class="cametric"><span class="calbl">CURRENT TIME</span><strong class="caval" id="caNow">--:-- LCL</strong></div>
+      <div class="cametric"><span class="calbl">FLIGHT ELAPSED</span><strong class="caval" id="caElapsed">0m &middot; 0.0 hrs</strong></div>
+      <div class="cametric wide"><span class="calbl">BUG-OUT STATUS</span><strong class="caval" id="caBugOut">&mdash;</strong></div>
+    </div>
+    <button type="button" class="btn caack" id="caAckBtn">ACKNOWLEDGE / CLOSE</button>
+  </div>
+</div>
+
 <script src="./gps-convert.js"></script>
 <script src="./app.js"></script>
 </body>

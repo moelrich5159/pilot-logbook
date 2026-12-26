@@ -672,3 +672,101 @@ body .demotimer input{background:#060c18;color:#fff;border-color:#8fa3bf}
 .premission{margin-top:10px}
 #preflightCard .cklist:empty{display:none}
 @media (max-width:360px){.fttally{font-size:34px}.ftstart{font-size:1.6rem}}
+
+
+/* ======================= v27: Sticky Cockpit HUD, Dismissible Alerts & Streamlined UI ======================= */
+button,a,.ckrow,.tab,.pill,.fueltile{touch-action:manipulation}
+.cockpithud{position:sticky;top:var(--hud-top,59px);z-index:19;background:#07111E;color:#ffffff;border-bottom:3px solid #5B7A9D;box-shadow:0 4px 14px rgba(0,0,0,.45);padding:6px 10px}
+body:not(.dark) .cockpithud{background:#07111E;color:#ffffff}
+.cockpithud.hud-green{border-bottom-color:#4ade80}
+.cockpithud.hud-amber{background:#2d1604;border-bottom-color:#fbbf24}
+.cockpithud.hud-red{background:#4c0519;border-bottom-color:#ff3b30;animation:hudPulse 1.1s ease-in-out infinite}
+@keyframes hudPulse{0%,100%{background:#4c0519;border-bottom-color:#ff3b30}50%{background:#7f1d1d;border-bottom-color:#ffd400}}
+.hudinner{max-width:980px;margin:0 auto;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;min-width:0}
+.hudblk{display:flex;flex-direction:column;min-width:0;line-height:1.1}
+.hudlbl{font-size:10px;font-weight:900;letter-spacing:.08em;color:#94a3b8;text-transform:uppercase}
+.hudval{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px;font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap;color:#ffffff}
+.hudtimer .hudval{color:#4ade80}
+.hudtimer.idle .hudval{color:#cbd5e1}
+.hudbugout{display:flex;flex-direction:row;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;min-width:0}
+.hudbugout .hudlbl{width:100%;text-align:center;line-height:1}
+.hudcd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:900;padding:2px 7px;border-radius:999px;background:#14532d;color:#bbf7d0;border:1.5px solid #4ade80;white-space:nowrap}
+.cockpithud.hud-amber .hudcd{background:#78350f;color:#fef08a;border-color:#fbbf24}
+.cockpithud.hud-red .hudcd{background:#dc2626;color:#ffffff;border-color:#ffd400}
+.hudctrls{display:flex;align-items:center;gap:5px;flex:none}
+.hudbtn{min-height:38px;padding:4px 9px;border-radius:10px;border:1.5px solid #5B7A9D;background:#0A192F;color:#ffffff;font-size:12px;font-weight:900;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
+.hudbtn:active{background:#163154}
+.hudalarmbtn.armed{background:#78350f;border-color:#fbbf24;color:#fef08a}
+.hudmutebtn{min-width:38px;padding:4px 6px;font-size:15px}
+.hudmutebtn.muted{opacity:.7;border-color:#ef4444}
+
+/* Pre-Flight 7/7 compact summary bar */
+.presummary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.presumtxt{font-weight:900;font-size:.95rem;color:var(--green)}
+.presumrigs{display:flex;align-items:center;gap:6px}
+.presumpill{min-height:38px;padding:5px 11px;border-radius:999px;border:2px solid var(--steel);background:var(--input);color:var(--text);font-size:.82rem;font-weight:800}
+.presumpill.on{background:#FB4F14;border-color:#ffffff;color:#ffffff}
+.presumedit{min-height:38px;padding:5px 12px}
+#preflightCard.collapsed{padding:10px 12px}
+
+/* Collapsible Aircraft & Tail summary pill */
+.opsacbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.opsacinfo{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.opsaclbl{font-size:.72rem;font-weight:900;letter-spacing:.08em;color:var(--muted)}
+.opsacval{font-size:1.02rem;font-weight:900}
+.ftpills.compact{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:.8rem;background:var(--bluebg);color:var(--blue);border:1px solid var(--steel)}
+.opsacbody{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+
+/* Quick Alarm Picker Modal */
+.alarmcard{border:2px solid #FB4F14}
+.alarmactive{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:var(--amberbg);border:1.5px solid #FB4F14;margin-bottom:12px}
+.alarmactivetxt{font-weight:800;font-size:.92rem}
+.alarmpresets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.alarmpreset{min-height:54px;font-size:1.08rem;font-weight:900}
+.alarmlabels{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.alarmcustom{display:flex;gap:8px;align-items:center}
+.alarmcustom input{flex:1}
+
+/* Dismissible Cockpit Alert Modal (never auto-dismisses) */
+.cockpitalert{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.86);display:flex;align-items:center;justify-content:center;padding:16px}
+.cacard{width:100%;max-width:440px;background:#07111E;color:#ffffff;border:4px solid #ff5a1f;border-radius:20px;padding:20px 16px;box-shadow:0 16px 48px rgba(0,0,0,.75);text-align:center}
+.cacard.urgent{border-color:#ff3b30;animation:caBorderPulse .9s ease-in-out infinite}
+@keyframes caBorderPulse{0%,100%{border-color:#ff3b30;box-shadow:0 0 0 4px rgba(255,59,48,.35)}50%{border-color:#ffd400;box-shadow:0 0 0 8px rgba(255,212,0,.45)}}
+.cabadge{display:inline-block;padding:4px 12px;border-radius:999px;background:#ff5a1f;color:#ffffff;font-size:12px;font-weight:900;letter-spacing:.1em;margin-bottom:10px}
+.cacard.urgent .cabadge{background:#dc2626}
+.catitle{margin:0 0 8px;font-size:1.65rem;font-weight:900;line-height:1.15;color:#ffffff}
+.careason{margin:0 0 14px;font-size:1rem;color:#e2e8f0;font-weight:600}
+.cagrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+.cametric{background:#0A192F;border:1.5px solid #5B7A9D;border-radius:12px;padding:10px 8px}
+.cametric.wide{grid-column:1 / -1}
+.calbl{display:block;font-size:11px;font-weight:800;letter-spacing:.08em;color:#94a3b8;margin-bottom:3px}
+.caval{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1.15rem;font-weight:900;color:#ffffff}
+.caack{width:100%;min-height:64px;border-radius:16px;border:3px solid #ffffff!important;background:#ff5a1f!important;color:#ffffff!important;font-size:1.2rem;font-weight:900;letter-spacing:.05em}
+.cacard.urgent .caack{background:#dc2626!important}
+
+/* Fuel message hide when empty */
+.fuelmsg:empty{display:none}
+@media (max-width:360px){.hudval{font-size:14px}.hudcd{font-size:12px;padding:2px 5px}.hudbtn{padding:4px 7px;font-size:11px}}
+
+
+/* ======================= v27: iPad & Android Cross-Platform Polish ======================= */
+.cockpithud{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+.cockpitalert{height:100vh;height:100dvh;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.modal{height:100vh;height:100dvh}
+.modalcard{max-height:85vh;max-height:85dvh}
+.kp{height:100vh;height:100dvh}
+@media (min-width:700px){
+  .cockpithud{padding:8px max(20px,env(safe-area-inset-left))}
+  .hudval{font-size:18px}
+  .hudcd{font-size:14px;padding:3px 10px}
+  .hudbtn{min-height:42px;padding:6px 14px;font-size:13px}
+  .kpsheet{max-width:500px;margin:0 auto;border-radius:20px}
+  .kp{align-items:center}
+  nav.tabs{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+  nav.tabs .tab{max-width:140px;margin:0 auto;width:100%}
+}
+
+
+/* ======================= v27: Rotor Vibration / Hard-Mount Protection ======================= */
+html,body{overscroll-behavior-y:none}
+.modal,.modalcard,.cockpitalert,.kp,.kpsheet{overscroll-behavior:contain}

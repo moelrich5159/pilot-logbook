@@ -207,6 +207,7 @@
     if (v === 'backup') renderBackup();
     if (v === 'limits') renderLimits();
     if (v === 'fuel') { renderFuel(); renderFlightTimer(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsTiles(); renderOpsPreview(); }
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
     if (v === 'log' && !state.editingId && $('fHobbsEnd').value === '') prefillFormHobbs();
     if (v === 'log' && typeof refreshQuickBtns === 'function') refreshQuickBtns();
     window.scrollTo(0, 0);
@@ -1215,8 +1216,19 @@
     sortEntries();
     persistEntries();
     collectTailsFromEntries();
+    if (!state.lastTail && state.entries.length) {
+      for (var ti = 0; ti < state.entries.length; ti++) {
+        var ct = cleanTail(state.entries[ti].tail);
+        if (ct) { state.lastTail = ct; save(LS.lastTail, ct); break; }
+      }
+    }
     renderTypeSelect();
     renderTailSelect(state.lastTail || undefined);
+    if (typeof renderOpsAircraft === 'function') {
+      renderOpsAircraft(undefined, opsTail() || state.lastTail || undefined);
+      if (typeof loadOpsStartHobbs === 'function') loadOpsStartHobbs();
+      if (typeof renderOpsPreview === 'function') renderOpsPreview();
+    }
     updateSyncPill();
     updateSeedBanner();
     if (state.view === 'history') renderHistory();
@@ -1555,6 +1567,12 @@
   function flightHrsText(ms) {
     return (Math.round((Math.max(0, ms) / 3600000) * 10) / 10).toFixed(1) + ' hrs';
   }
+  function flightTimerHours() {
+    var t = flightTimerState();
+    if (!t.startTime) return null;
+    var ms = effectiveFlightElapsedMs();
+    return Math.max(0.1, Math.round((ms / 3600000) * 10) / 10);
+  }
   function renderFlightTimer() {
     if (!$('flightTimerCard')) return;
     var t = flightTimerState();
@@ -1583,8 +1601,13 @@
       if (f.checkTime && f.checkTime < now) { f.checkTime = 0; f.current = ''; }
       saveFuel(f);
     }
+    if (typeof unlockCockpitAudio === 'function') unlockCockpitAudio();
+    if (typeof resetCockpitAlerts === 'function') resetCockpitAlerts(false);
     renderFlightTimer();
     renderFuel();
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+    renderOpsPreviewSafe();
+    startFuelTicker();
     if (IS_DEMO) renderDemoStatus();
     toast('Flight started \u00b7 Wheels Up ' + clockHM(now) + ' LCL');
   }
@@ -1595,6 +1618,8 @@
     t.endTime = Date.now();
     saveFlightTimer(t);
     renderFlightTimer();
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+    renderOpsPreviewSafe();
     toast('Flight ended \u00b7 ' + flightDoneText(t.endTime - t.startTime));
   }
   function resumeFlightTimer() {
@@ -1608,16 +1633,25 @@
   }
   function resetFlightTimer(silent) {
     saveFlightTimer({ running: false, startTime: null, endTime: null });
+    if (typeof resetCockpitAlerts === 'function') resetCockpitAlerts(false);
     renderFlightTimer();
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+    renderOpsPreviewSafe();
     if (!silent) toast('Flight timer reset \u00b7 tap START FLIGHT');
   }
   function initFlightTimer() {
     if (!$('flightTimerCard')) return;
     $('ftStartBtn').addEventListener('click', startFlightTimer);
     $('ftEndBtn').addEventListener('click', endFlightTimer);
-    $('ftResetBtn').addEventListener('click', function () { resetFlightTimer(false); });
+    $('ftResetBtn').addEventListener('click', function () {
+      if (flightTimerState().startTime && !confirm('Reset Flight Timer? This clears the active flight clock.')) return;
+      resetFlightTimer(false);
+    });
     $('ftResumeBtn').addEventListener('click', resumeFlightTimer);
-    $('ftNewBtn').addEventListener('click', function () { resetFlightTimer(false); });
+    $('ftNewBtn').addEventListener('click', function () {
+      if (flightTimerState().startTime && !confirm('Start a new flight? This clears the completed flight timer.')) return;
+      resetFlightTimer(false);
+    });
     renderFlightTimer();
   }
 
@@ -1680,9 +1714,15 @@
   function startFuelTicker() {
     if (fuelTick) clearInterval(fuelTick);
     fuelTick = setInterval(function () {
-      if (state.view !== 'fuel') return;
-      renderFuel();
-      renderFlightTimer();
+      var hasActive = state.view === 'fuel' || state.view === 'gps' || flightTimerState().running || (typeof cockpitAlarmState === 'function' && cockpitAlarmState() && !cockpitAlarmState().fired);
+      if (!hasActive) return;
+      if (state.view === 'fuel') {
+        renderFuel();
+        renderFlightTimer();
+      }
+      if (typeof renderCockpitHud === 'function') renderCockpitHud();
+      if (typeof checkCockpitAlerts === 'function') checkCockpitAlerts();
+      if (typeof updateActiveAlertModalClock === 'function') updateActiveAlertModalClock();
     }, 1000);
   }
   function renderFuelTiles() {
@@ -1736,6 +1776,8 @@
     $('fbCheckStamp').textContent = 'Checked ' + clockHM(f.checkTime);
     $('fbMsg').textContent = c.toRes <= 0 ? 'AT OR BELOW RESERVE FUEL.' : (c.msg || '');
     $('fbMsg').classList.toggle('warn', c.toRes <= 0);
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+    if (typeof checkCockpitAlerts === 'function') checkCockpitAlerts();
     renderOpsPreviewSafe();
   }
   function renderOpsPreviewSafe() { if (typeof renderOpsPreview === 'function' && $('opsPreview')) renderOpsPreview(); }
@@ -1845,8 +1887,10 @@
     var f = fuelState();
     if ((f.start !== '' || f.startTime) && !confirm('Refuel / Reset: clear Start Fuel, Current Fuel and the clock for the next fuel cycle?')) return;
     saveFuel({ start: '', startTime: 0, current: '', checkTime: 0, rtbMin: f.rtbMin });
+    if (typeof resetCockpitAlerts === 'function') resetCockpitAlerts(false);
     $('fbMsg').classList.remove('warn');
     renderFuel();
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
     toast('Fuel check reset \u00b7 tap START FUEL');
   }
   function initFuel() {
@@ -2324,6 +2368,7 @@
     $('opsCustomTypeRow').classList.toggle('hidden', $('opsType').value !== '__custom');
     var want = tail !== undefined ? tail : ($('opsTail').value && $('opsTail').value !== '__new' ? $('opsTail').value : (o.tail || state.lastTail || undefined));
     renderTailSelect(want, 'opsTail', 'opsNewTailRow');
+    if (typeof updateOpsAcSummary === 'function') updateOpsAcSummary();
   }
   function loadOpsStartHobbs() {
     var o = opsState();
@@ -2338,6 +2383,26 @@
     var a = $('opsHobbsStart').value, b = $('opsHobbsEnd').value;
     if (a === '' || b === '') return null;
     return Math.round((parseFloat(b) - parseFloat(a)) * 10) / 10;
+  }
+  function opsEffectiveFlightTime() {
+    var a = $('opsHobbsStart').value, b = $('opsHobbsEnd').value;
+    if (a !== '' && b !== '') {
+      var d = Math.round((parseFloat(b) - parseFloat(a)) * 10) / 10;
+      return { hrs: d, source: 'hobbs', valid: d > 0, invalidNegative: d < 0, invalidZero: d === 0 };
+    }
+    var th = flightTimerHours();
+    if (th !== null) return { hrs: th, source: 'timer', valid: true, invalidNegative: false, invalidZero: false };
+    return { hrs: null, source: 'none', valid: false, invalidNegative: false, invalidZero: false };
+  }
+  function updateOpsAcSummary() {
+    var val = $('opsAcSummaryVal');
+    if (val) val.textContent = [opsType(), opsTail()].filter(Boolean).join(' \u00b7 ') || 'Select Aircraft';
+    var d = opsFlightTime();
+    var cp = $('opsFtPillCompact');
+    if (cp) {
+      cp.classList.toggle('hidden', !(d !== null && d >= 0));
+      if (d !== null && d >= 0 && $('opsFlightTimeCompact')) $('opsFlightTimeCompact').textContent = fmt(d);
+    }
   }
   function updateOpsHobbs() {
     renderOpsTiles();
@@ -2363,6 +2428,7 @@
       note.textContent = '';
       note.classList.add('hidden');
     }
+    updateOpsAcSummary();
     if (typeof renderChecklist === 'function') renderChecklist();
     if ($('opsLogWarn')) $('opsLogWarn').classList.add('hidden');
     renderOpsPreview();
@@ -2395,12 +2461,17 @@
   function opsSummaryParts() {
     var d = dipState();
     var c = dipCounts(d);
-    var ft = opsFlightTime();
+    var eft = opsEffectiveFlightTime();
     var parts = [];
     var ac = [opsType(), opsTail()].filter(Boolean).join(' ');
     parts.push(ac || 'No aircraft selected');
-    if (ft !== null && ft >= 0) parts.push(fmt(ft) + ' hrs (Hobbs ' + hobbsStr(hobbsVal($('opsHobbsStart').value)) + ' → ' + hobbsStr(hobbsVal($('opsHobbsEnd').value)) + ')');
-    else parts.push('— hrs (enter Start & End Hobbs)');
+    if (eft.source === 'hobbs' && !eft.invalidNegative) {
+      parts.push(fmt(eft.hrs) + ' hrs \u00b7 Hobbs (' + hobbsStr(hobbsVal($('opsHobbsStart').value)) + ' \u2192 ' + hobbsStr(hobbsVal($('opsHobbsEnd').value)) + ')');
+    } else if (eft.source === 'timer') {
+      parts.push(fmt(eft.hrs) + ' hrs \u00b7 Timer');
+    } else {
+      parts.push('\u2014 hrs (Start Flight or enter Start & End Hobbs)');
+    }
     var m = opsMissionLabel();
     if (m) parts.push(m);
     if (d.fire) parts.push(d.fire);
@@ -2410,7 +2481,7 @@
     var alt = int($('fbAlt').value);
     if (rate) parts.push(rate.toLocaleString() + ' lbs/hr' + (alt ? ' @ ' + alt.toLocaleString() + ' ft' : ''));
     else if (alt) parts.push(alt.toLocaleString() + ' ft');
-    var ow = opsAutoOverwater(ft !== null && ft > 0 ? ft : 0, d, c);
+    var ow = opsAutoOverwater(eft.valid ? eft.hrs : 0, d, c);
     if (ow > 0) parts.push('Overwater ' + fmt(ow));
     return parts;
   }
@@ -2436,6 +2507,7 @@
     var alt = int($('fbAlt').value);
     if (alt) parts.push('Altitude: ' + alt.toLocaleString() + ' ft');
     if ($('opsHobbsStart').value !== '' && $('opsHobbsEnd').value !== '') parts.push('Hobbs ' + hobbsStr(hobbsVal($('opsHobbsStart').value)) + ' \u2192 ' + hobbsStr(hobbsVal($('opsHobbsEnd').value)));
+    else if (opsEffectiveFlightTime().source === 'timer') parts.push('Flight Timer ' + fmt(opsEffectiveFlightTime().hrs) + ' hrs');
     return parts.join(' | ');
   }
   function opsIsFireFlight(d, c) {
@@ -2449,9 +2521,9 @@
     var d = dipState();
     d.fire = pickCurrent('fire'); d.site = pickCurrent('site'); saveDip(d);
     var c = dipCounts(d);
-    var ft = opsFlightTime();
+    var eft = opsEffectiveFlightTime();
     var bucket = $('opsBucketChk').checked, tanked = $('opsTankedChk').checked;
-    var hrs = ft !== null && ft > 0 ? ft : 0;
+    var hrs = eft.valid ? eft.hrs : 0;
     var e = normalizeEntry({
       id: uid(), date: todayISO(), aircraftType: opsType(), category: 'Rotorcraft', tail: opsTail(),
       route: d.fire || '', totalHrs: hrs, pic: hrs, sic: 0,
@@ -2468,11 +2540,14 @@
   }
   function opsProblems() {
     var errs = [];
-    var ft = opsFlightTime();
+    var eft = opsEffectiveFlightTime();
     if (!opsType()) errs.push('Choose an aircraft type.');
-    if ($('opsHobbsStart').value === '' || $('opsHobbsEnd').value === '') errs.push('Enter Start Hobbs and End Hobbs to calculate flight time.');
-    else if (ft < 0) errs.push('End Hobbs is less than Start Hobbs.');
-    else if (!(ft > 0)) errs.push('End Hobbs equals Start Hobbs, so flight time is 0.0.');
+    if (eft.source === 'hobbs') {
+      if (eft.invalidNegative) errs.push('End Hobbs is less than Start Hobbs.');
+      else if (eft.invalidZero) errs.push('End Hobbs equals Start Hobbs, so flight time is 0.0.');
+    } else if (eft.source === 'none') {
+      errs.push('Start the Flight Timer or enter Start & End Hobbs to calculate flight time.');
+    }
     return errs;
   }
   // Clears End Hobbs and the sortie counters; keeps Fire Name, Tail and Aircraft for the next sortie.
@@ -2494,20 +2569,30 @@
     var warn = $('opsLogWarn');
     var errs = opsProblems();
     if (!opsTail()) errs.push('Choose or add a tail number.');
-    if (errs.length) { warn.textContent = errs.join(' '); warn.classList.remove('hidden'); return; }
+    if (errs.length) {
+      if ((!opsType() || !opsTail()) && $('opsAcBody')) {
+        $('opsAcBody').classList.remove('hidden');
+        if ($('opsAcToggleBtn')) { $('opsAcToggleBtn').textContent = 'Done'; $('opsAcToggleBtn').setAttribute('aria-expanded', 'true'); }
+      }
+      warn.textContent = errs.join(' '); warn.classList.remove('hidden'); return;
+    }
     warn.classList.add('hidden');
     var e = buildOpsEntry();
     state.entries.push(e);
     state.deleted = state.deleted.filter(function (id) { return id !== e.id; });
     sortEntries(); persistEntries();
     rememberTail(e.tail, true);
+    var usedTimer = e.startHobbs === '' || e.endHobbs === '';
     clearOpsSortieAfterLog(e);
     resetFlightTimer(true);
-    rollTailHobbs(e.tail, e.endHobbs);
+    if (typeof resetCockpitAlerts === 'function') resetCockpitAlerts(true);
+    if (e.endHobbs !== '') rollTailHobbs(e.tail, e.endHobbs);
     if (!state.editingId) { renderTailSelect(state.lastTail || undefined); prefillFormHobbs(); }
     updateSyncPill();
-    var msg = 'Flight logged · ' + fmt(e.totalHrs) + ' hrs ' + [e.aircraftType, e.tail].filter(Boolean).join(' ') + ' · next Start Hobbs ' + hobbsStr(savedHobbs(e.tail));
-    msg += ' · flight timer reset for next sortie';
+    renderHistory(); renderTotals(); renderLimits();
+    var msg = 'Flight logged \u00b7 ' + fmt(e.totalHrs) + ' hrs ' + (usedTimer ? '(Timer) ' : '') + [e.aircraftType, e.tail].filter(Boolean).join(' ');
+    if (e.endHobbs !== '') msg += ' \u00b7 next Start Hobbs ' + hobbsStr(savedHobbs(e.tail));
+    msg += ' \u00b7 timer reset for next sortie';
     if (syncConfigured() && state.settings.autoSync && navigator.onLine) { msg += ' · syncing…'; syncPending(true); }
     else msg += syncConfigured() ? ' · pending sync' : ' · saved on this device';
     toast(msg, { label: 'View / Edit in Logbook', fn: function () { showView('history'); openModal(e.id); } });
@@ -2526,8 +2611,8 @@
     if (tail) { rememberTail(tail, false); renderTailSelect(tail); }
     $('fHobbsStart').value = $('opsHobbsStart').value;
     $('fHobbsEnd').value = $('opsHobbsEnd').value;
-    var ft = opsFlightTime();
-    if (ft !== null && ft > 0) { $('fTotal').value = fmt(ft); $('fPic').value = fmt(ft); }
+    var eft = opsEffectiveFlightTime();
+    if (eft.valid) { $('fTotal').value = fmt(eft.hrs); $('fPic').value = fmt(eft.hrs); }
     if (!$('fRoute').value.trim() && d.fire) $('fRoute').value = d.fire;
     $('fBucketChk').checked = $('opsBucketChk').checked;
     $('fTankedChk').checked = $('opsTankedChk').checked;
@@ -2557,6 +2642,7 @@
       $('opsCustomTypeRow').classList.toggle('hidden', this.value !== '__custom');
       if (this.value === '__custom') { $('opsCustomTypeInput').focus(); return; }
       var s = opsState(); s.type = this.value; saveOps(s);
+      updateOpsAcSummary();
       renderOpsPreview();
     });
     $('opsAddCustomTypeBtn').addEventListener('click', function () {
@@ -2604,9 +2690,28 @@
       updateOpsHobbs();
     });
     function syncOpsMissionPills() {
-      if ($('opsBucketChk')) $('opsBucketChk').closest('.missioncheck').classList.toggle('on', $('opsBucketChk').checked);
-      if ($('opsTankedChk')) $('opsTankedChk').closest('.missioncheck').classList.toggle('on', $('opsTankedChk').checked);
+      var b = !!($('opsBucketChk') && $('opsBucketChk').checked);
+      var t = !!($('opsTankedChk') && $('opsTankedChk').checked);
+      if ($('opsBucketChk')) $('opsBucketChk').closest('.missioncheck').classList.toggle('on', b);
+      if ($('opsTankedChk')) $('opsTankedChk').closest('.missioncheck').classList.toggle('on', t);
+      if ($('preSumBucket')) { $('preSumBucket').classList.toggle('on', b); $('preSumBucket').setAttribute('aria-pressed', b ? 'true' : 'false'); }
+      if ($('preSumTanked')) { $('preSumTanked').classList.toggle('on', t); $('preSumTanked').setAttribute('aria-pressed', t ? 'true' : 'false'); }
     }
+    if ($('preSumBucket')) $('preSumBucket').addEventListener('click', function () {
+      $('opsBucketChk').checked = !$('opsBucketChk').checked;
+      $('opsBucketChk').dispatchEvent(new Event('change'));
+    });
+    if ($('preSumTanked')) $('preSumTanked').addEventListener('click', function () {
+      $('opsTankedChk').checked = !$('opsTankedChk').checked;
+      $('opsTankedChk').dispatchEvent(new Event('change'));
+    });
+    if ($('opsAcToggleBtn')) $('opsAcToggleBtn').addEventListener('click', function () {
+      var body = $('opsAcBody');
+      if (!body) return;
+      var open = body.classList.toggle('hidden') === false;
+      this.textContent = open ? 'Done' : 'Change';
+      this.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
     ['opsBucketChk', 'opsTankedChk'].forEach(function (id) {
       $(id).addEventListener('change', function () {
         var s = opsState(); s.bucket = $('opsBucketChk').checked; s.tanked = $('opsTankedChk').checked; saveOps(s);
@@ -2640,6 +2745,7 @@
   // ======================= Flight Ops phase-flow checklist (v15) =======================
   // hlog.opsChecklist.v1 = { done: { logbook: { at: <epoch ms>, t: 'HH:MM' }, ... } }
   var CK_LS = 'hlog.opsChecklist.v1';
+  var preChecklistExpanded = false;
   var CK_ITEMS = [
     { id: 'logbook', label: 'Logbook', phase: 'pre' },
     { id: 'preflight', label: 'Preflight', phase: 'pre' },
@@ -2700,6 +2806,7 @@
   }
   function resetChecklist() {
     if (!$('preflightCard')) return;
+    preChecklistExpanded = false;
     ckSave({ done: {} });
     renderChecklist();
   }
@@ -2720,8 +2827,14 @@
       if (row) row.classList.toggle('hidden', !!c.done[it.id]);
     });
     var pre = ckDoneCount(c, 'pre'), post = ckDoneCount(c, 'post'), all = pre + post;
-    // v26: keep Phase 1 visible after the checklist items disappear so Long Line / Bucket and Tanked stay reachable.
+    // v27: auto-collapse Pre-Flight into a compact 1-line summary bar at 7/7 (keeping inline Bucket/Tanked & 1-tap Edit).
+    var preCollapsed = pre === 7 && !preChecklistExpanded;
     $('preflightCard').classList.remove('hidden');
+    $('preflightCard').classList.toggle('collapsed', preCollapsed);
+    if ($('preFullHead')) $('preFullHead').classList.toggle('hidden', preCollapsed);
+    if ($('preList')) $('preList').classList.toggle('hidden', preCollapsed);
+    if ($('preMissionChecks')) $('preMissionChecks').classList.toggle('hidden', preCollapsed);
+    if ($('preSummaryBar')) $('preSummaryBar').classList.toggle('hidden', !preCollapsed);
     $('postflightCard').classList.toggle('hidden', post === 5);
     $('preCount').textContent = pre + ' / 7';
     $('postCount').textContent = post + ' / 5';
@@ -2769,8 +2882,15 @@
       var ed = ev.target.closest('[data-kp]');
       if (ed) { ev.preventDefault(); openKeypad(ed.dataset.kp); }
     });
+    if ($('preEditBtn')) $('preEditBtn').addEventListener('click', function () {
+      preChecklistExpanded = true;
+      renderChecklist();
+      var dr = $('ckDrawer');
+      if (dr) dr.open = true;
+    });
     $('ckResetBtn').addEventListener('click', function () {
       if (ckDoneCount(ckState()) && !confirm('Reset the flight checklist? Hobbs, fuel and dip counts stay as they are.')) return;
+      preChecklistExpanded = false;
       resetChecklist();
     });
     renderChecklist();
@@ -2804,6 +2924,7 @@
     $('spSaveBtn').addEventListener('click', saveSplit);
     initFuel();
     initFlightTimer();
+    initCockpitHud();
     initDip();
     initOps();
     initKeypad();
@@ -3003,14 +3124,28 @@
     if (!isFinite(m) || m < 0 || m > 24 * 60) { toast('Enter elapsed minutes (0\u20131440)'); return; }
     var f = fuelState();
     var now = Date.now();
+    var prevStart = effectiveFlightStartTime();
     if (f.start === '') f.start = '2000';
-    f.startTime = now - Math.round(m * 60000);
-    saveFlightTimer({ running: true, startTime: f.startTime, endTime: null });
-    // If a Current Fuel check already exists, re-stamp it to "now" so the burn interval equals the simulated elapsed time.
-    if (f.checkTime && f.current !== '') f.checkTime = now;
+    var newStart = now - Math.round(m * 60000);
+    var deltaMs = prevStart ? (newStart - prevStart) : 0;
+    if (f.checkTime && f.current !== '') {
+      var prevInterval = Math.max(0, f.checkTime - f.startTime);
+      if (prevInterval >= 60000 && (m * 60000) >= prevInterval) {
+        // Keep measured burn interval constant so burn rate stays locked while live Bug-Out countdown advances!
+        f.checkTime = newStart + prevInterval;
+      } else {
+        f.checkTime = now;
+      }
+    }
+    f.startTime = newStart;
+    saveFlightTimer({ running: true, startTime: newStart, endTime: null });
     saveFuel(f);
+    if (deltaMs && typeof shiftCockpitAlarmBy === 'function') shiftCockpitAlarmBy(deltaMs);
     renderFuel();
     renderFlightTimer();
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+    if (typeof checkCockpitAlerts === 'function') checkCockpitAlerts();
+    renderOpsPreviewSafe();
     renderDemoStatus();
     toast('Demo elapsed set to ' + (Math.round(m * 10) / 10) + ' min');
   }
@@ -3026,6 +3161,7 @@
     document.body.classList.add('demomode');
     if ($('demoBanner')) $('demoBanner').classList.remove('hidden');
     if ($('demoTimerCard')) $('demoTimerCard').classList.remove('hidden');
+    if ($('backupDemoCard')) $('backupDemoCard').classList.add('hidden');
     if (!pickList('fire').length) save(PICKS.fire.ls, DEMO_FIRES.slice());
     if (!pickList('site').length) save(PICKS.site.ls, DEMO_SITES.slice());
     renderPicks();
@@ -3282,6 +3418,314 @@
     gpsApplyDefaultsToRows();
     gpsSetKeyboard(false);
     renderGpsRecent();
+  }
+
+
+  // ======================= Sticky Cockpit HUD & Dismissible Alerts (v27) =======================
+  var ALERT_STATE_LS = 'hlog.alertState.v1';
+  var ALARM_LS = 'hlog.cockpitAlarm.v1';
+  var ALERT_MUTE_LS = 'hlog.alertMute.v1';
+  var alertQueue = [];
+  var activeAlert = null;
+  var selectedAlarmLabel = 'Ops Normal';
+  var audioCtx = null;
+
+  function alertState() {
+    var a = load(ALERT_STATE_LS, null) || {};
+    return { bug10: !!a.bug10, bug5: !!a.bug5, bug0: !!a.bug0 };
+  }
+  function saveAlertState(a) { save(ALERT_STATE_LS, { bug10: !!a.bug10, bug5: !!a.bug5, bug0: !!a.bug0 }); }
+  function cockpitAlarmState() {
+    var a = load(ALARM_LS, null);
+    if (!a || !a.fireAt) return null;
+    return { label: String(a.label || 'Cockpit Timer'), mins: +a.mins || 0, setAt: +a.setAt || 0, fireAt: +a.fireAt || 0, fired: !!a.fired };
+  }
+  function saveCockpitAlarm(a) { save(ALARM_LS, a || null); }
+  function isAlertMuted() { return !!load(ALERT_MUTE_LS, false); }
+  function setAlertMuted(v) { save(ALERT_MUTE_LS, !!v); }
+
+  function unlockCockpitAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
+    } catch (_) {}
+  }
+  function resetCockpitAlerts(clearAlarm) {
+    saveAlertState({ bug10: false, bug5: false, bug0: false });
+    if (clearAlarm) saveCockpitAlarm(null);
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+  }
+  function shiftCockpitAlarmBy(deltaMs) {
+    var al = cockpitAlarmState();
+    if (!al || al.fired) return;
+    al.fireAt += deltaMs;
+    saveCockpitAlarm(al);
+  }
+  function syncHudTopOffset() {
+    var hdr = document.querySelector('header.top');
+    if (hdr) document.documentElement.style.setProperty('--hud-top', Math.round(hdr.getBoundingClientRect().height) + 'px');
+  }
+  function playCockpitTone(urgent) {
+    if (isAlertMuted()) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
+      var now = audioCtx.currentTime;
+      var notes = urgent ? [[880, 0, 0.16], [1174, 0.2, 0.16], [880, 0.4, 0.22]] : [[660, 0, 0.15], [880, 0.18, 0.2]];
+      notes.forEach(function (n) {
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = urgent ? 'square' : 'sine';
+        osc.frequency.setValueAtTime(n[0], now + n[1]);
+        gain.gain.setValueAtTime(0.001, now + n[1]);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + n[1] + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + n[1] + n[2]);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now + n[1]); osc.stop(now + n[1] + n[2] + 0.02);
+      });
+    } catch (_) {}
+  }
+  function bugOutSummaryText() {
+    var c = fuelCalc();
+    var r = rtbCalc(c);
+    if (!r.ready) return 'Not set';
+    if (r.timeOnStationMin <= 0) return 'RTB NOW \u2014 BINGO (' + clockHM(r.bugOutTs) + ' LCL)';
+    return clockHM(r.bugOutTs) + ' LCL (' + stationFmt(r.timeOnStationMin) + ' left)';
+  }
+  function updateActiveAlertModalClock() {
+    if (!activeAlert || !$('cockpitAlertModal') || $('cockpitAlertModal').classList.contains('hidden')) return;
+    $('caNow').textContent = clockHM(Date.now()) + ' LCL';
+    var ms = effectiveFlightElapsedMs();
+    $('caElapsed').textContent = flightDoneText(ms) + ' \u00b7 ' + flightHrsText(ms);
+    $('caBugOut').textContent = bugOutSummaryText();
+  }
+  function showAlertModal(item) {
+    activeAlert = item;
+    var modal = $('cockpitAlertModal');
+    if (!modal) return;
+    $('caBadge').textContent = item.badge || 'COCKPIT ALERT';
+    $('caTitle').textContent = item.title || 'COCKPIT ALERT';
+    $('caReason').textContent = item.reason || '';
+    $('caCard').classList.toggle('urgent', !!item.urgent);
+    modal.classList.remove('hidden');
+    updateActiveAlertModalClock();
+    playCockpitTone(!!item.urgent);
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(item.urgent ? [300, 120, 300, 120, 450] : [220, 120, 220]); } catch (_) {}
+    }
+  }
+  function triggerCockpitAlert(item) {
+    if (activeAlert) {
+      alertQueue.push(item);
+      return;
+    }
+    showAlertModal(item);
+  }
+  function acknowledgeCockpitAlert() {
+    activeAlert = null;
+    if (alertQueue.length) {
+      showAlertModal(alertQueue.shift());
+      return;
+    }
+    if ($('cockpitAlertModal')) $('cockpitAlertModal').classList.add('hidden');
+  }
+  function checkCockpitAlerts() {
+    var c = fuelCalc();
+    var r = rtbCalc(c);
+    var st = alertState();
+    if (r.ready) {
+      var minsLeft = r.timeOnStationMin;
+      if (minsLeft > 11 && (st.bug10 || st.bug5 || st.bug0)) {
+        st = { bug10: false, bug5: false, bug0: false };
+        saveAlertState(st);
+      }
+      if (minsLeft <= 0 && !st.bug0) {
+        st.bug0 = true; st.bug5 = true; st.bug10 = true; saveAlertState(st);
+        triggerCockpitAlert({
+          badge: 'BINGO FUEL / RTB',
+          title: 'BUG OUT NOW \u2014 RTB',
+          reason: 'Zero time on station remaining. Turn for base now to land with 30m reserve.',
+          urgent: true
+        });
+      } else if (minsLeft <= 5 && !st.bug5) {
+        st.bug5 = true; st.bug10 = true; saveAlertState(st);
+        triggerCockpitAlert({
+          badge: '5 MIN WARNING',
+          title: '5 MIN TO BUG OUT',
+          reason: '5 minutes or less remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
+          urgent: true
+        });
+      } else if (minsLeft <= 10 && !st.bug10) {
+        st.bug10 = true; saveAlertState(st);
+        triggerCockpitAlert({
+          badge: '10 MIN WARNING',
+          title: '10 MIN TO BUG OUT',
+          reason: '10 minutes remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
+          urgent: false
+        });
+      }
+    }
+    var al = cockpitAlarmState();
+    if (al && !al.fired && Date.now() >= al.fireAt) {
+      al.fired = true;
+      saveCockpitAlarm(al);
+      renderCockpitHud();
+      triggerCockpitAlert({
+        badge: 'COCKPIT TIMER',
+        title: (al.label ? al.label.toUpperCase() + ' \u2014 ALARM' : 'COCKPIT TIMER ALARM'),
+        reason: al.mins + '-minute cockpit timer elapsed.',
+        urgent: false
+      });
+    }
+  }
+  function renderCockpitHud() {
+    var hud = $('cockpitHud');
+    if (!hud) return;
+    var t = flightTimerState();
+    var al = cockpitAlarmState();
+    var alarmActive = !!(al && !al.fired);
+    var show = (state.view === 'fuel') || (state.view === 'gps' && (t.running || alarmActive));
+    hud.classList.toggle('hidden', !show);
+    if (!show) return;
+    syncHudTopOffset();
+
+    // Flight Timer readout
+    var timerBlk = hud.querySelector('.hudtimer');
+    if (t.startTime && t.running) {
+      $('hudTimerVal').textContent = flightTallyText(Math.max(0, Date.now() - t.startTime));
+      if (timerBlk) timerBlk.classList.remove('idle');
+    } else if (t.startTime && t.endTime) {
+      $('hudTimerVal').textContent = 'DONE ' + flightDoneText(Math.max(0, t.endTime - t.startTime));
+      if (timerBlk) timerBlk.classList.remove('idle');
+    } else {
+      $('hudTimerVal').textContent = 'READY';
+      if (timerBlk) timerBlk.classList.add('idle');
+    }
+
+    // Bug-Out readout & color state
+    var c = fuelCalc();
+    var r = rtbCalc(c);
+    hud.classList.remove('hud-green', 'hud-amber', 'hud-red');
+    var cd = $('hudBugOutCd');
+    if (!r.ready) {
+      $('hudBugOutVal').textContent = '\u2014';
+      cd.textContent = '';
+      cd.classList.add('hidden');
+    } else {
+      $('hudBugOutVal').textContent = clockHM(r.bugOutTs) + ' LCL';
+      cd.classList.remove('hidden');
+      if (r.timeOnStationMin <= 0) {
+        cd.textContent = 'RTB NOW!';
+        hud.classList.add('hud-red');
+      } else {
+        cd.textContent = stationFmt(r.timeOnStationMin) + ' left';
+        if (r.timeOnStationMin <= 10) hud.classList.add('hud-amber');
+        else hud.classList.add('hud-green');
+      }
+    }
+
+    // Custom Alarm button badge
+    var ab = $('hudAlarmBtn');
+    if (alarmActive) {
+      var remMs = Math.max(0, al.fireAt - Date.now());
+      var remMin = Math.ceil(remMs / 60000);
+      ab.textContent = '\u23f0 ' + (remMs < 60000 ? Math.ceil(remMs / 1000) + 's' : remMin + 'm');
+      ab.classList.add('armed');
+    } else {
+      ab.textContent = '+ Alarm';
+      ab.classList.remove('armed');
+    }
+
+    // Mute toggle
+    var mb = $('hudMuteBtn');
+    var muted = isAlertMuted();
+    mb.innerHTML = muted ? '&#128263;' : '&#128266;';
+    mb.classList.toggle('muted', muted);
+    mb.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  }
+  function setCockpitAlarm(mins, label) {
+    unlockCockpitAudio();
+    var m = parseFloat(String(mins));
+    if (!isFinite(m) || m <= 0 || m > 360) { toast('Enter alarm minutes (1\u2013360)'); return false; }
+    var now = Date.now();
+    var fireAt = now + Math.round(m * 60000);
+    saveCockpitAlarm({ label: label || selectedAlarmLabel || 'Cockpit Timer', mins: m, setAt: now, fireAt: fireAt, fired: false });
+    startFuelTicker();
+    renderCockpitHud();
+    renderAlarmPickerState();
+    toast((label || selectedAlarmLabel) + ' alarm set for ' + m + 'm (' + clockHM(fireAt) + ' LCL)');
+    return true;
+  }
+  function renderAlarmPickerState() {
+    var al = cockpitAlarmState();
+    var box = $('alarmActiveBox');
+    if (!box) return;
+    if (al && !al.fired) {
+      var rem = Math.max(1, Math.ceil((al.fireAt - Date.now()) / 60000));
+      $('alarmActiveTxt').textContent = al.label + ' \u00b7 ' + rem + 'm left (' + clockHM(al.fireAt) + ' LCL)';
+      box.classList.remove('hidden');
+    } else {
+      box.classList.add('hidden');
+    }
+  }
+  function openAlarmPicker() {
+    unlockCockpitAudio();
+    renderAlarmPickerState();
+    if ($('alarmPickerModal')) $('alarmPickerModal').classList.remove('hidden');
+  }
+  function closeAlarmPicker() {
+    if ($('alarmPickerModal')) $('alarmPickerModal').classList.add('hidden');
+  }
+  function initCockpitHud() {
+    if (!$('cockpitHud')) return;
+    // Unlock iOS/iPadOS Safari AudioContext on first user gesture so cockpit chimes play reliably.
+    ['pointerdown', 'touchstart', 'click'].forEach(function (evName) {
+      document.addEventListener(evName, unlockCockpitAudio, { once: true, passive: true });
+    });
+    window.addEventListener('resize', syncHudTopOffset);
+    window.addEventListener('orientationchange', function () { setTimeout(syncHudTopOffset, 120); });
+    window.addEventListener('popstate', function () {
+      if ($('alarmPickerModal') && !$('alarmPickerModal').classList.contains('hidden')) closeAlarmPicker();
+      if ($('cockpitPad') && !$('cockpitPad').classList.contains('hidden')) closeKeypad();
+    });
+    $('hudAlarmBtn').addEventListener('click', openAlarmPicker);
+    $('hudMuteBtn').addEventListener('click', function () {
+      unlockCockpitAudio();
+      var next = !isAlertMuted();
+      setAlertMuted(next);
+      renderCockpitHud();
+      toast(next ? 'Alert sound muted' : 'Alert sound on');
+    });
+    if ($('alarmPickerClose')) $('alarmPickerClose').addEventListener('click', closeAlarmPicker);
+    if ($('alarmPickerModal')) $('alarmPickerModal').addEventListener('click', function (ev) { if (ev.target === this) closeAlarmPicker(); });
+    if ($('alarmCancelBtn')) $('alarmCancelBtn').addEventListener('click', function () {
+      saveCockpitAlarm(null);
+      renderAlarmPickerState();
+      renderCockpitHud();
+      toast('Cockpit alarm cancelled');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.alarmpreset'), function (b) {
+      b.addEventListener('click', function () {
+        if (setCockpitAlarm(b.dataset.alarmMin, selectedAlarmLabel)) closeAlarmPicker();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#alarmLabelChips .pill'), function (p) {
+      p.addEventListener('click', function () {
+        selectedAlarmLabel = p.dataset.alarmLbl || 'Cockpit Timer';
+        Array.prototype.forEach.call(document.querySelectorAll('#alarmLabelChips .pill'), function (x) { x.classList.toggle('active', x === p); });
+      });
+    });
+    if ($('alarmCustomSetBtn')) $('alarmCustomSetBtn').addEventListener('click', function () {
+      var v = $('alarmCustomMin').value;
+      if (setCockpitAlarm(v, selectedAlarmLabel)) { $('alarmCustomMin').value = ''; closeAlarmPicker(); }
+    });
+    if ($('caAckBtn')) $('caAckBtn').addEventListener('click', acknowledgeCockpitAlert);
+    syncHudTopOffset();
+    renderCockpitHud();
   }
 
   // Exposed for testing only.
