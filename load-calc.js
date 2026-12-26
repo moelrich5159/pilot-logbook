@@ -380,7 +380,8 @@
       inp(c, 'pilots', 'PILOT(S)') +
       inp(c, 'mission', 'MISSION', { ph: 'Bucket / Pax / Cargo' }) +
       inp(c, 'incident', 'INCIDENT / BASE', { cls: 'lcspan2' }) +
-      '</div>';
+      '</div>' +
+      (window.FBPilotRoster && !(isPicSigned(c)) ? window.FBPilotRoster.chipsHtml(c.tail, c.pilots, 'lc') : '');
 
     html += '<div class="lcsec">1 · DEPARTURE &nbsp; 2 · DESTINATION</div><div class="lcgrid lcgrid3">' +
       inp(c, 'depName', '1 DEPARTURE', { ph: 'Helibase' }) +
@@ -650,26 +651,16 @@
     '.psigs{display:flex;gap:30px;margin-top:14px}.psig{flex:1}.psig img{height:70px;display:block;border-bottom:1px solid #000;background:#fff}.pline{height:60px;border-bottom:1px solid #000}.plabel{font-weight:bold;font-size:12px}' +
     '.phaz{font-size:12px;margin-top:6px}.pnote{font-size:10px;margin-top:12px;color:#333}@media print{body{margin:8mm}}';
 
+  // v37.5: in-app fullscreen print preview with sticky Back / Share / Print bar (never window.open — traps standalone iPhone PWAs).
   function printCard(c) {
-    var html = '<!doctype html><html><head><meta charset="utf-8"><title>Load Calc ' + esc(c.tail) + ' ' + esc(c.date) + '</title><style>' + PRINT_CSS + '</style></head><body>' + printHtml(c) +
-      '<script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>';
-    var w = null;
-    try { w = window.open('', '_blank'); } catch (e) { w = null; }
-    if (w && w.document) {
-      w.document.open(); w.document.write(html); w.document.close();
-      window.__lcLastPrint = { mode: 'window', tail: c.tail, id: c.id };
-      return true;
-    }
-    // Popup blocked: print in place.
-    var root = $('lcPrintRoot');
-    if (!root) { root = document.createElement('div'); root.id = 'lcPrintRoot'; document.body.appendChild(root); }
-    root.innerHTML = '<style>' + PRINT_CSS + '</style>' + printHtml(c);
-    document.body.classList.add('lc-printing');
-    window.__lcLastPrint = { mode: 'inline', tail: c.tail, id: c.id };
-    var cleanup = function () { document.body.classList.remove('lc-printing'); window.removeEventListener('afterprint', cleanup); };
-    window.addEventListener('afterprint', cleanup);
-    try { window.print(); } catch (e) {}
-    setTimeout(cleanup, 1500);
+    window.FBPrintPreview.open({
+      title: 'Load Calc ' + (c.tail || '') + ' ' + (c.date || ''),
+      css: PRINT_CSS,
+      html: printHtml(c),
+      shareText: function () { return summaryText(c); },
+      shareTitle: 'Load Calc ' + (c.tail || '') + ' ' + (c.date || '')
+    });
+    window.__lcLastPrint = { mode: 'preview', tail: c.tail, id: c.id };
     return true;
   }
 
@@ -922,6 +913,21 @@
   }
 
   function onPilotClick(ev) {
+    var pc = ev.target.closest && ev.target.closest('.pilotchip');
+    if (pc && pc.closest('[data-pilot-scope="lc"]')) {
+      ev.preventDefault();
+      var cc = workingCard(currentTail);
+      if (isPicSigned(cc)) return;
+      cc.pilots = window.FBPilotRoster.toggleName(cc.pilots, pc.dataset.pilotName);
+      var role = String(pc.dataset.pilotRole || '').toUpperCase();
+      var w = pc.dataset.pilotWt;
+      if (w && cc.pilots.toLowerCase().indexOf(pc.dataset.pilotName.toLowerCase()) >= 0) {
+        if (role === 'SIC') { if (!cc.sicWt) cc.sicWt = w; } else if (!cc.picWt) cc.picWt = w;
+      }
+      saveWorking(cc);
+      renderPilot();
+      return;
+    }
     var b = ev.target.closest('[data-lc-act]');
     if (!b) return;
     ev.preventDefault();

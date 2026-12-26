@@ -1,6 +1,6 @@
-const CACHE = 'helicopter-logbook-v37.4';
+const CACHE = 'helicopter-logbook-v37.5';
 const ASSETS = [
-  './', './index.html', './styles.css', './app.js',
+  './', './index.html', './styles.css', './radio-preset.js', './app.js',
   './wx-pro.js', './base-map.js', './crew-sim.js',
   './gps-convert.js', './part95.js', './airports-icao.js',
   './manifest.webmanifest', './google-apps-script.gs', './reconciled-seed.json',

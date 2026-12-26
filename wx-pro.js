@@ -350,12 +350,13 @@
   // ---------------- RTB Buffer Slider (5-90 min, step 5) & Sunset + EECT Strip ----------------
   function getRtbBuffer() {
     var v = parseInt(load(RTB_BUF_LS, 30), 10);
-    if (!isFinite(v) || v < 5) v = 30;
+    if (!isFinite(v) || v < 0) v = 30;
     if (v > 90) v = 90;
     return Math.round(v / 5) * 5;
   }
   function setRtbBuffer(v) {
-    v = Math.max(5, Math.min(90, Math.round((parseInt(v, 10) || 30) / 5) * 5));
+    var pv = parseInt(v, 10);
+    v = Math.max(0, Math.min(90, Math.round((isFinite(pv) ? pv : 30) / 5) * 5));
     save(RTB_BUF_LS, v);
     if (window.HLog && typeof window.HLog.renderSolar === 'function') window.HLog.renderSolar();
     renderAllSolarStrips();
@@ -392,13 +393,31 @@
       '</div>' +
       '<div class="eectpro-slider">' +
         '<label><span>RTB Buffer: <strong class="rtbBufVal">' + buf + ' min</strong></span>' +
-        '<input type="range" class="rtbBufRange" min="5" max="90" step="5" value="' + buf + '" aria-label="RTB buffer minutes"></label>' +
+        '<input type="range" class="rtbBufRange" min="0" max="90" step="5" value="' + buf + '" aria-label="RTB buffer minutes"></label>' +
       '</div>' +
     '</div>';
   }
   function renderAllSolarStrips() {
     var html = renderSolarStripHtml();
-    document.querySelectorAll('.wxpro-solar-slot').forEach(function (el) { el.innerHTML = html; });
+    document.querySelectorAll('.wxpro-solar-slot').forEach(function (el) {
+      // v37.5: if the strip already exists, update it in place so a range slider being dragged is never destroyed mid-touch.
+      var cur = el.querySelector('.eectpro-card');
+      if (cur) {
+        var tmp = document.createElement('div');
+        tmp.innerHTML = html;
+        var next = tmp.firstChild;
+        var slider = cur.querySelector('.rtbBufRange');
+        var nextSlider = next.querySelector('.rtbBufRange');
+        if (slider && nextSlider) {
+          var keep = slider;
+          if (document.activeElement !== keep && String(keep.value) !== String(nextSlider.value)) keep.value = nextSlider.value;
+          nextSlider.parentNode.replaceChild(keep, nextSlider);
+        }
+        el.replaceChild(next, cur);
+        return;
+      }
+      el.innerHTML = html;
+    });
   }
 
   // ---------------- Render Weather Widget (Pre-Flight + Cockpit WX) ----------------
@@ -467,8 +486,11 @@
       handleWxFetch(st, btn);
     };
     if (window.HLog && typeof window.HLog.getOneShotGps === 'function') {
-      window.HLog.getOneShotGps(function (pos) { onPos(pos.coords.latitude, pos.coords.longitude); }, function () {
+      window.HLog.getOneShotGps(function (pos) { onPos(pos.coords.latitude, pos.coords.longitude); }, function (err) {
         if (btn) { btn.disabled = false; btn.textContent = 'Use My GPS'; }
+        // v37.5: never silently fall back to a base (KSMN) position on a GPS tap.
+        var t = document.getElementById('toast'), tm = document.getElementById('toastMsg');
+        if (t && tm) { tm.textContent = (err && err.code === 1) ? 'Weather GPS: location permission denied — allow Location for Fire Bug.' : 'Weather GPS: no GPS fix yet — try again in open sky.'; t.classList.add('show'); setTimeout(function () { t.classList.remove('show'); }, 3200); }
       });
     } else if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(function (pos) { onPos(pos.coords.latitude, pos.coords.longitude); }, function () {

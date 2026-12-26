@@ -1312,7 +1312,7 @@
     else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
     else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
     var n = state.entries.length;
-    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.3';
+    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.5';
   }
   function readSettingsForm() {
     if ($('sSheetUrl')) state.settings.sheetUrl = $('sSheetUrl').value.trim();
@@ -4920,7 +4920,7 @@
   // Stage 2 (only if stage 1 fails with code 2 POSITION_UNAVAILABLE or code 3 TIMEOUT):
   //          normal accuracy (Wi-Fi / network / cached fix), 15 s, accept a fix up to 10 min old.
   // An error is only reported after BOTH stages fail (or permission is denied).
-  var GPS_STAGE1 = { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 };
+  var GPS_STAGE1 = { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }; // v37.5: shared live-GPS options for every GPS button
   var GPS_STAGE2 = { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 };
   var GPS_DENIED_HINT = 'GPS blocked by browser/OS \u2014 check Location Services for Safari/Chrome, or tap FROM/TO to pick manually';
   var GPS_UNSUPPORTED_HINT = 'GPS is not available on this device \u2014 tap FROM/TO to pick manually';
@@ -4987,9 +4987,27 @@
         }, GPS_STAGE1);
       } catch (e) { stage2({ code: 2 }); }
     }
+    // v37.5: prefer a live warmed-up fix (from the shared watch started after the first successful fix)
+    var live = window.FBLiveGps;
+    if (live && live.pos && (Date.now() - live.t) <= 60000 && !fresh) { ok(live.pos); return; }
+    if (live && live.pos && (Date.now() - live.t) <= 15000 && fresh) { ok(live.pos); return; }
+    var okOuter = ok;
+    ok = function (pos) {
+      try { window.FBLiveGps = { pos: pos, t: Date.now() }; fbStartLiveGpsWatch(); } catch (e) {}
+      okOuter(pos);
+    };
     // Start synchronously inside the tap so the browser still counts it as a user gesture
     // (an async permissions lookup first could lose the gesture and suppress the prompt).
     stage1();
+  }
+  var fbLiveWatchId = null;
+  function fbStartLiveGpsWatch() {
+    if (fbLiveWatchId !== null || !navigator.geolocation) return;
+    try {
+      fbLiveWatchId = navigator.geolocation.watchPosition(function (pos) {
+        window.FBLiveGps = { pos: pos, t: Date.now() };
+      }, function () {}, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+    } catch (e) { fbLiveWatchId = null; }
   }
   function gpsFailStatus(err) { var c = gpsErrCode(err); return c === 1 ? 'denied' : (c === 3 ? 'timeout' : 'unavailable'); }
   function setGpsFail(f, err) { f.gpsStatus = gpsFailStatus(err); f.gpsFailCode = gpsErrCode(err); }
@@ -5329,9 +5347,9 @@
     return '<button type="button" class="icaorow' + (hb ? ' hbrow' : '') + '" role="option" data-icao="' + esc(a.icao) + '">' +
       '<strong class="icaorowcode' + (hb ? ' lzcode hbcode' : '') + '">' + esc(hb ? a.name : a.icao) + '</strong>' +
       '<span class="icaorowtxt"><span class="icaorowname">' + esc(a.name) + '</span><span class="icaorowcity">' + esc(a.city) + (a.elevFt !== null ? ' \u00b7 ' + Math.round(a.elevFt).toLocaleString() + ' ft' : '') + '</span></span>' +
-      (nm !== undefined ? '<span class="icaorownm">' + (nm < 10 ? nm.toFixed(1) : Math.round(nm)) + ' NM</span>' : '') +
+      '<span class="icaorowmeta">' + (nm !== undefined ? '<span class="icaorownm">' + (nm < 10 ? nm.toFixed(1) : Math.round(nm)) + ' NM</span>' : '') +
       srcBadgeHtml(a) +
-      (tag ? '<span class="icaorowtag">' + esc(tag) + '</span>' : '') + '</button>';
+      (tag ? '<span class="icaorowtag">' + esc(tag) + '</span>' : '') + '</span></button>';
   }
   function renderIcaoList() {
     var q = $('icaoSearch').value.trim().toUpperCase();
@@ -5356,11 +5374,11 @@
       };
       var ll = lastLandedIcao();
       if (ll && !isLz(ll)) add(ll, 'Last landed');
-      else if (ll) html += '<button type="button" class="icaorow" role="option" data-icao="' + esc(ll) + '"><strong class="icaorowcode lzcode">' + esc(placeLabel(ll)) + '</strong><span class="icaorowtxt"><span class="icaorowname">Last landed off-airport</span></span><span class="icaorowtag">Last landed</span></button>';
+      else if (ll) html += '<button type="button" class="icaorow" role="option" data-icao="' + esc(ll) + '"><strong class="icaorowcode lzcode">' + esc(placeLabel(ll)) + '</strong><span class="icaorowtxt"><span class="icaorowname">Last landed off-airport</span></span><span class="icaorowmeta"><span class="icaorowtag">Last landed</span></span></button>';
       html += '<button type="button" class="icaorow lzrow" role="option" data-icao="LZ"><strong class="icaorowcode lzcode">Off-Airport LZ</strong>' +
         '<span class="icaorowtxt"><span class="icaorowname">Remote LZ / helibase (not at an airport)</span>' +
         '<span class="icaolzin"><input type="text" class="lzname" placeholder="Optional name, e.g. Helibase" maxlength="40" aria-label="Custom LZ or helibase name"></span></span>' +
-        '<span class="icaorowtag">LZ</span></button>';
+        '<span class="icaorowmeta"><span class="icaorowtag">LZ</span></span></button>';
       if (icaoPick.gps) {
         findNearestAirports(icaoPick.gps.lat, icaoPick.gps.lon, 4).forEach(function (n, i) { add(n.airport.icao, i === 0 ? 'Nearest (GPS)' : '', n.nm); });
       }
@@ -6531,7 +6549,7 @@
     var keepAircraft = $('dutyAircraft') ? $('dutyAircraft').value : '';
     var keepHitch = $('dutyHitch') ? $('dutyHitch').value : '';
     var html = '';
-    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.3</span></div>';
+    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.5</span></div>';
 
     if (!act) {
       html += '<div class="card dutycard" id="dutyStartCard"><h3 class="cardtitle">Start Duty Day</h3>' +
@@ -6886,6 +6904,8 @@
   function freqIsRpt(r) { return r.band === 'TDFM Repeater' || (r.tx && r.rx && String(r.tx) !== String(r.rx)); }
   function freqFmt(v) { var n = parseFloat(v); return isFinite(n) && String(v).trim() !== '' ? n.toFixed(3) : (v ? String(v) : '\u2014'); }
   function freqHasValue(r) { return !!(r && (String(r.rx || '').trim() || String(r.tx || '').trim())); }
+  function radioCtl(r, i) { try { return window.FBRadioPreset ? window.FBRadioPreset.control(r, i, 'cockpit') : ''; } catch (e) { return ''; } }
+  window.FBFreqRows = function () { try { return freqRows().rows; } catch (e) { return []; } };
   function renderFreqCard() {
     if (!$('freqList')) return;
     var st = freqRows();
@@ -6908,10 +6928,10 @@
         }
         if (r.tac) bits.push('<span><b>Tactical</b> ' + esc(freqFmt(r.tac)) + '</span>');
         if (r.band) bits.push('<span class="freqband">' + esc(r.band) + '</span>');
-        h += '<div class="freqrow" data-freq-i="' + i + '"><div class="freqmain"><span class="freqname">' + esc(r.label || '\u2014') + '</span><span class="freqval">' + esc(freqFmt(r.rx)) + '</span></div>' +
+        h += '<div class="freqrow" data-freq-i="' + i + '"><div class="freqmain">' + radioCtl(r, i) + '<span class="freqname">' + esc(r.label || '\u2014') + '</span><span class="freqval">' + esc(freqFmt(r.rx)) + '</span></div>' +
           (bits.length ? '<div class="freqextra">' + bits.join('') + '</div>' : '') + '</div>';
       } else {
-        h += '<div class="freqrow editing" data-freq-i="' + i + '"><div class="freqedit">' +
+        h += '<div class="freqrow editing" data-freq-i="' + i + '"><div class="freqedit freqedit-radio">' + radioCtl(r, i) +
           '<label class="freqf freqf-name"><span>Label</span><input type="text" data-freq-k="label" value="' + esc(r.label || '') + '" placeholder="e.g. Air-to-Air Rotary" autocapitalize="characters"></label>' +
           '<label class="freqf"><span>Frequency (RX)</span><input type="text" inputmode="decimal" data-freq-k="rx" value="' + esc(r.rx || '') + '" placeholder="123.025"></label>' +
           '<label class="freqf"><span>Repeater TX</span><input type="text" inputmode="decimal" data-freq-k="tx" value="' + esc(r.tx && String(r.tx) !== String(r.rx) ? r.tx : '') + '" placeholder="\u2014"></label>' +
@@ -7027,7 +7047,7 @@
 
   function solarNow() { return solarTestNow !== null ? solarTestNow : Date.now(); }
   function rtbBufferMin() { var v = int(load(EECT_BUF_LS, 30)); return (v >= 5 && v <= 90) ? v : 30; }
-  function setRtbBufferMin(v) { v = int(v); if (v === 15 || v === 30 || v === 45) save(EECT_BUF_LS, v); renderSolar(); }
+  function setRtbBufferMin(v) { v = int(v); if (isFinite(v) && v >= 0 && v <= 90) save(EECT_BUF_LS, Math.round(v / 5) * 5); renderSolar(); } // v37.5: accept any 5-min step 0–90 from the slider
 
   function solarGpsFix() {
     var fix = null;
@@ -7337,9 +7357,16 @@
       };
       window.HLog.getOneShotGps(function (pos) {
         done(pos.coords.latitude, pos.coords.longitude, false);
-      }, function () {
-        var fix = load(LAST_FIX_LS, null) || { lat: 45.1222, lon: -113.882 };
-        done(fix.lat, fix.lon, true);
+      }, function (err) {
+        // v37.5: never substitute Salmon / KSMN or a stale base position for a GPS button tap.
+        if (out) {
+          var c = err && err.code;
+          out.innerHTML = '<div class="smash-res smash-gpsfail"><strong>' + esc(kind) + '</strong> \u00b7 ' +
+            (c === 1 ? 'GPS permission denied. Allow Location for Fire Bug in iPhone Settings \u2192 Privacy &amp; Security \u2192 Location Services, then tap again.'
+                     : 'No GPS fix yet. Move to open sky / check Location Services, then tap again.') + '</div>';
+          out.classList.remove('hidden');
+        }
+        toast(kind + ': GPS fix failed \u2014 no position saved');
       });
     }
     if ($('smashPposBtn')) $('smashPposBtn').addEventListener('click', function () { stampPosition('PRESENT POSITION (P-POS)'); });

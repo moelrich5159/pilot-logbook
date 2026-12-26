@@ -77,7 +77,7 @@
   function blank(tail) {
     var c = {
       tail: tail || '', date: todayISO(), kit: 'nonblr', antiIce: false, heater: false, heaterCab: false, irBenign: false,
-      bladeErosion: false, ues: false, drag: 'clean',
+      bladeErosion: false, ues: false, drag: 'clean', pilots: '',
       depPA: '', depOAT: '', destPA: '', destOAT: '', gw: '', fuelLb: '',
       manual: {}, updatedAt: ''
     };
@@ -243,6 +243,8 @@
     h += '<div class="ppctabs" role="tablist"><button type="button" class="ppctab" data-ppc-act="showLC" role="tab">Interagency Load Calc (OAS-67)</button><button type="button" class="ppctab active" data-ppc-act="noop" role="tab" aria-selected="true">UH-60L PPC (IPAC)</button></div>';
     h += '<div class="ppchead"><div><div class="ppctitle">UH-60L Performance Planning Card</div><div class="ppcsub">Army PPC / IPAC-style · Tail ' + esc(c.tail || '—') + ' · ' + esc(c.date) + '</div></div><button type="button" class="btn small" data-ppc-act="close">Close</button></div>';
     h += '<div class="ppcref">' + REF_BANNER + '</div>';
+    h += '<div class="ppcpilots"><label class="ppcfield"><span>Pilot(s)</span><input type="text" data-ppc="pilots" data-no-upper="1" value="' + esc(c.pilots || '') + '" placeholder="Tap crew below or type"></label>' +
+      (window.FBPilotRoster ? window.FBPilotRoster.chipsHtml(c.tail, c.pilots, 'ppc') : '') + '</div>';
     h += '<div class="ppcpack" id="ppcPackStatus"><strong>TM 1-1520-237-10 Chart Pack Import / Status</strong><div>' + esc(ps.text) + '</div>' +
       '<div class="ppcsmall">Source on file: ' + esc(TM_CITE) + ', Chapter 7A Performance Data (UH-60A / UH-60L, T700-GE-701C or 701D/CC). Chapter 7A charts are graphical; Fire Bug does not guess chart values. To unlock automatic lookup later, drop in a verified digitized -10 chart pack (JSON) or IPAC export.</div>' +
       '<label class="btn small ppcimport">Import Chart Pack (JSON)<input type="file" id="ppcPackFile" accept="application/json,.json" hidden></label>' +
@@ -514,23 +516,14 @@
   }
   function printCard() {
     var c = card(activeTail());
-    var htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><title>UH-60L PPC ' + esc(c.tail) + ' ' + esc(c.date) + '</title><style>' + PRINT_CSS + '</style></head><body>' + printHtml(c) +
-      '<script>window.onload=function(){setTimeout(function(){window.print();},250);};<\/script></body></html>';
-    var w = null;
-    try { w = window.open('', '_blank'); } catch (e) { w = null; }
-    if (w && w.document) {
-      w.document.open(); w.document.write(htmlDoc); w.document.close();
-      window.__ppcLastPrint = { mode: 'window', tail: c.tail };
-      return;
-    }
-    var root = $('ppcPrintRoot');
-    if (!root) { root = document.createElement('div'); root.id = 'ppcPrintRoot'; document.body.appendChild(root); }
-    root.innerHTML = '<style>' + PRINT_CSS + '</style>' + printHtml(c);
-    document.body.classList.add('ppc-printing');
-    window.__ppcLastPrint = { mode: 'inline', tail: c.tail };
-    var cleanup = function () { document.body.classList.remove('ppc-printing'); window.removeEventListener('afterprint', cleanup); };
-    window.addEventListener('afterprint', cleanup);
-    try { window.print(); } catch (e) {}
+    window.FBPrintPreview.open({
+      title: 'UH-60L PPC ' + (c.tail || '') + ' ' + (c.date || ''),
+      css: PRINT_CSS,
+      html: printHtml(c),
+      shareText: function () { return summaryText(c); },
+      shareTitle: 'UH-60L PPC ' + (c.tail || '') + ' ' + (c.date || '')
+    });
+    window.__ppcLastPrint = { mode: 'preview', tail: c.tail };
   }
 
   // ---------------- events ----------------
@@ -579,6 +572,15 @@
     });
   }
   function onClick(ev) {
+    var pc = ev.target.closest ? ev.target.closest('.pilotchip') : null;
+    if (pc && pc.closest('[data-pilot-scope="ppc"]')) {
+      ev.preventDefault();
+      var cp = card(activeTail());
+      cp.pilots = window.FBPilotRoster.toggleName(cp.pilots, pc.dataset.pilotName);
+      saveCard(cp);
+      render();
+      return;
+    }
     var b = ev.target.closest ? ev.target.closest('[data-ppc-act],[data-ppc-open],#prePpcBtn') : null;
     if (!b) return;
     if (b.id === 'prePpcBtn' || b.dataset.ppcOpen) { ev.preventDefault(); openPpc(); return; }

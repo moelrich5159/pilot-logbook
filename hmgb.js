@@ -690,6 +690,8 @@
   function isAm(r) { return r.band === 'VHF-AM'; }
   function isRpt(r) { return r.band === 'TDFM Repeater' || (r.tx && r.rx && r.tx !== r.rx); }
   function fmtF(v) { var n = parseFloat(v); return isFinite(n) && String(v).trim() !== '' ? n.toFixed(3) : (v || '\u2014'); }
+  function radioCtlH(r, i, pathPrefix) { try { return window.FBRadioPreset ? window.FBRadioPreset.control(r, i, pathPrefix.indexOf('scratch') >= 0 ? 'scratch' : 'official') : ''; } catch (e) { return ''; } }
+  window.FBHmgbRows = function (scope) { try { var f = fire(); if (!f) return []; return scope === 'scratch' ? (scratchRows(f).rows || []) : ((f.comms && f.comms.rows) || []); } catch (e) { return []; } };
   function commsTable(rows, editable, pathPrefix, id) {
     var scratch = pathPrefix.indexOf('scratch') >= 0;
     var h = '<div class="hcommslist" id="' + id + '">';
@@ -698,7 +700,7 @@
       var P = pathPrefix + '.' + i;
       h += '<div class="hcommrow' + (editable ? ' editing' : '') + '" data-row="' + i + '">';
       if (!editable) {
-        h += '<div class="hcommmain"><span class="hcommname">' + esc(r.label || '\u2014') + '</span><span class="hcommfreq">' + esc(fmtF(r.rx)) + '</span></div>';
+        h += '<div class="hcommmain">' + radioCtlH(r, i, pathPrefix) + '<span class="hcommname">' + esc(r.label || '\u2014') + '</span><span class="hcommfreq">' + esc(fmtF(r.rx)) + '</span></div>';
         var bits = [];
         if (isRpt(r) && r.tx) bits.push('<span><b>Repeater TX</b> ' + esc(fmtF(r.tx)) + '</span>');
         if (!isAm(r)) {
@@ -710,7 +712,7 @@
         if (r.tac || r.label === 'Ground Contact') bits.push('<span><b>Tactical</b> ' + esc(fmtF(r.tac)) + '</span>');
         if (bits.length) h += '<div class="hcommextra">' + bits.join('') + '</div>';
       } else {
-        h += '<div class="hcommedit">' +
+        h += '<div class="hcommedit">' + radioCtlH(r, i, pathPrefix) +
           '<label class="hfield hce-name"><span>Channel</span><input type="text" data-path="' + P + '.label" value="' + attr(r.label) + '"></label>' +
           '<label class="hfield hce-rx"><span>Frequency</span><input type="text" inputmode="decimal" data-path="' + P + '.rx" value="' + attr(r.rx) + '"></label>' +
           '<label class="hfield hce-tx"><span>Repeater TX (if split)</span><input type="text" inputmode="decimal" data-path="' + P + '.tx" value="' + attr(r.tx && r.tx !== r.rx ? r.tx : (isRpt(r) ? r.tx : '')) + '" placeholder="\u2014"></label>' +
