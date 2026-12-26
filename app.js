@@ -1312,7 +1312,7 @@
     else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
     else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
     var n = state.entries.length;
-    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.0';
+    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.1';
   }
   function readSettingsForm() {
     if ($('sSheetUrl')) state.settings.sheetUrl = $('sSheetUrl').value.trim();
@@ -3469,6 +3469,7 @@
   var CK_ITEMS = [
     { id: 'logbook', label: 'Logbook', phase: 'pre' },
     { id: 'wb', label: 'Weight and Balance', phase: 'pre' },
+    { id: 'loadcalc', label: 'Performance Planning / Interagency Load Calc (OAS-67)', phase: 'pre' },
     { id: 'preflight', label: 'Preflight', phase: 'pre' },
     { id: 'safety', label: 'Safety Brief', phase: 'pre' },
     { id: 'risk', label: 'Risk Assessment', phase: 'pre' },
@@ -3550,7 +3551,7 @@
     });
     var pre = ckDoneCount(c, 'pre'), post = ckDoneCount(c, 'post'), all = pre + post;
     // v27: auto-collapse Pre-Flight into a compact 1-line summary bar at 7/7 (keeping inline Bucket/Tanked & 1-tap Edit).
-    var preCollapsed = pre === 9 && !preChecklistExpanded;
+    var preCollapsed = pre === 10 && !preChecklistExpanded;
     $('preflightCard').classList.remove('hidden');
     $('preflightCard').classList.toggle('collapsed', preCollapsed);
     if ($('preFullHead')) $('preFullHead').classList.toggle('hidden', preCollapsed);
@@ -3558,9 +3559,9 @@
     if ($('preMissionChecks')) $('preMissionChecks').classList.toggle('hidden', preCollapsed);
     if ($('preSummaryBar')) $('preSummaryBar').classList.toggle('hidden', !preCollapsed);
     $('postflightCard').classList.toggle('hidden', post === 5);
-    $('preCount').textContent = pre + ' / 9';
+    $('preCount').textContent = pre + ' / 10';
     $('postCount').textContent = post + ' / 5';
-    $('ckSummary').innerHTML = 'Completed Checklist (' + all + ' / 14) <span class="ckcaret">&#9662;</span>';
+    $('ckSummary').innerHTML = 'Completed Checklist (' + all + ' / 15) <span class="ckcaret">&#9662;</span>';
     // Keep stored Hobbs snapshot current if he edits a Hobbs after confirming it.
     var changed = false;
     CK_ITEMS.forEach(function (it) {
@@ -3591,9 +3592,12 @@
   function initChecklist() {
     if (!$('preflightCard')) return;
     Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckrow[data-ck]'), function (row) {
-      if (row.classList.contains('ckhobbs') || row.classList.contains('ckfreq')) return;
+      if (row.classList.contains('ckhobbs') || row.classList.contains('ckfreq') || row.classList.contains('ckloadcalc')) return;
       row.addEventListener('click', function () { checkItem(row.dataset.ck); });
       row.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); checkItem(row.dataset.ck); } });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckrow.ckloadcalc .ckbox'), function (b) {
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); checkItem('loadcalc'); });
     });
     Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckcheck[data-ckbtn]'), function (b) {
       b.addEventListener('click', function (ev) { ev.preventDefault(); checkItem(b.dataset.ckbtn); });
@@ -4943,7 +4947,7 @@
     function ok(pos) { if (finished) return; finished = true; onOk(pos); }
     function fail(err) { if (finished) return; finished = true; onFail(err || { code: 2 }); }
     function stage2(firstErr) {
-      // v37.0 iOS Safari/PWA watchPosition warmup fallback when getCurrentPosition stalls/times out
+      // v37.1 iOS Safari/PWA watchPosition warmup fallback when getCurrentPosition stalls/times out
       var wid = null;
       var wTimer = null;
       function stopWatch() {
@@ -6519,7 +6523,7 @@
     var keepAircraft = $('dutyAircraft') ? $('dutyAircraft').value : '';
     var keepHitch = $('dutyHitch') ? $('dutyHitch').value : '';
     var html = '';
-    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.0</span></div>';
+    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.1</span></div>';
 
     if (!act) {
       html += '<div class="card dutycard" id="dutyStartCard"><h3 class="cardtitle">Start Duty Day</h3>' +
@@ -7210,10 +7214,11 @@
   }
 
 
-  // ======================= v37.0 Enhancements Wiring =======================
+  // ======================= v37.1 Enhancements Wiring =======================
   function initV37() {
     window.HLog = window.HLog || {};
     window.HLog.showView = showView;
+    window.HLog.checkChecklistItem = checkItem;
     window.HLog.getOneShotGps = function (onOk, onErr) {
       if (typeof requestPilotGps === 'function') requestPilotGps(onOk, onErr, true);
       else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(onOk, onErr, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });

@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Fire Bug">
 <meta name="theme-color" content="#060c18">
-<link rel="stylesheet" href="./styles.css?v=37.0">
+<link rel="stylesheet" href="./styles.css?v=37.1">
 </head>
 <body class="dark">
 <div class="demobanner hidden" id="demoBanner" role="status">
@@ -390,7 +390,7 @@
 
     <!-- PHASE 1: PRE-FLIGHT (disappearing checklist) -->
     <div class="card phasecard" id="preflightCard">
-      <div class="phasehead" id="preFullHead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 9</span></div>
+      <div class="phasehead" id="preFullHead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 10</span></div>
       <div class="presummary hidden" id="preSummaryBar" role="button" tabindex="0" aria-label="Expand Pre-Flight checklist">
         <span class="presumtxt" id="preSummaryTxt">&#10003; Pre-Flight Complete</span>
         <span class="muted small">Tap to expand</span>
@@ -405,6 +405,13 @@
         <div class="ckrow" data-ck="wxnotams" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Weather / NOTAMs</span></div>
         <div class="ckrow" data-ck="logbook" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Logbook</span></div>
         <div class="ckrow" data-ck="wb" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Weight and Balance</span></div>
+        <div class="ckrow ckloadcalc" data-ck="loadcalc">
+          <span class="ckbox" data-ckbtn-proxy="loadcalc" role="button" tabindex="0" aria-label="Check Performance Planning / Interagency Load Calc"></span>
+          <span class="cklabel">Performance Planning / Interagency Load Calc (OAS-67)</span>
+          <span class="lcstatus" id="preLoadCalcStatus" hidden></span>
+          <button type="button" class="btn small ckloadcalcbtn" id="preLoadCalcBtn">Open Load Calc</button>
+        </div>
+        <div id="lcSlot" class="lcslot"></div>
         <div class="ckrow" data-ck="preflight" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Preflight</span></div>
         <div class="ckrow" data-ck="safety" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Safety Brief</span></div>
         <div class="ckrow" data-ck="risk" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Risk Assessment</span></div>
@@ -537,7 +544,7 @@
 
     <!-- VERY BOTTOM: Completed Checklist reference drawer -->
     <details class="card ckdrawer" id="ckDrawer">
-      <summary id="ckSummary">Completed Checklist (0 / 14) &#9662;</summary>
+      <summary id="ckSummary">Completed Checklist (0 / 15) &#9662;</summary>
       <div id="ckDoneList" class="ckdonelist"></div>
       <button type="button" class="btn ckreset" id="ckResetBtn">Reset Checklist</button>
     </details>
@@ -1030,16 +1037,17 @@
   </div>
 </div>
 
-<script src="./solar.js?v=37.0"></script>
-<script src="./airports-icao.js?v=37.0"></script>
-<script src="./part95.js?v=37.0"></script>
-<script src="./gps-convert.js?v=37.0"></script>
-<script src="./wx-pro.js?v=37.0"></script>
-<script src="./base-map.js?v=37.0"></script>
-<script src="./crew-sim.js?v=37.0"></script>
-<script src="./app.js?v=37.0"></script>
-<script src="./qrgen.js?v=37.0"></script>
-<script src="./hmgb.js?v=37.0"></script>
-<script src="./supabase-sync.js?v=37.0"></script>
+<script src="./solar.js?v=37.1"></script>
+<script src="./airports-icao.js?v=37.1"></script>
+<script src="./part95.js?v=37.1"></script>
+<script src="./gps-convert.js?v=37.1"></script>
+<script src="./wx-pro.js?v=37.1"></script>
+<script src="./base-map.js?v=37.1"></script>
+<script src="./crew-sim.js?v=37.1"></script>
+<script src="./app.js?v=37.1"></script>
+<script src="./qrgen.js?v=37.1"></script>
+<script src="./hmgb.js?v=37.1"></script>
+<script src="./load-calc.js?v=37.1"></script>
+<script src="./supabase-sync.js?v=37.1"></script>
 </body>
 </html>
