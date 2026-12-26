@@ -1338,3 +1338,34 @@ body:not(.dark) .cockpitjumps{background:#fff}
 body:not(.dark) .freqval{color:#166534}
 .flightstatecard .landrow,.flightstatecard .landrow.withshutdown{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.flightstatecard .landrow .landedbtn,.flightstatecard .landrow .shutdownbtn{min-width:0}.flightstatecard .landedbtn .landedsub,.flightstatecard .shutdownbtn .shutdownsub{text-align:center}
 @media (max-width:420px){.flightstatecard .landedbtn .landedmain,.flightstatecard .shutdownbtn .shutdownmain{font-size:1.6rem;letter-spacing:.04em}.flightstatecard .landedbtn,.flightstatecard .shutdownbtn{padding-left:4px;padding-right:4px}}
+
+/* ======================= v36.5: MATOC daylight / EECT cutoff ======================= */
+.eectbanner{position:sticky;top:var(--hud-top,59px);z-index:19;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;font-weight:900;font-size:.82rem;letter-spacing:.02em;line-height:1.25;border-bottom:3px solid #000}
+.eectbanner.hidden{display:none}
+.eectbanner[data-tier="amber"]{background:#f59e0b;color:#111}
+.eectbanner[data-tier="red"]{background:#dc2626;color:#fff}
+.eectbanner[data-tier="night"]{background:#1e1b4b;color:#e0e7ff;border-bottom-color:#818cf8}
+.eectbannertxt{flex:1;min-width:0}
+.eectdismiss{flex:none;width:36px;height:36px;border-radius:8px;border:2px solid currentColor;background:transparent;color:inherit;font-size:22px;font-weight:900;line-height:1;cursor:pointer}
+.eectstrip{margin-top:10px;padding:8px 10px;border:2px solid #5B7A9D;border-radius:12px;background:rgba(91,122,157,.10)}
+.eectstriphead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.eectstriptitle{font-weight:900;font-size:.86rem;letter-spacing:.03em;text-transform:uppercase}
+.eectsrc{font-size:.74rem;font-weight:700;color:var(--muted);opacity:.9}
+.eectgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.eectcell{display:flex;flex-direction:column;align-items:center;padding:5px 2px;border-radius:8px;border:1px solid #5B7A9D;min-width:0}
+.eectcell .el{font-size:.62rem;font-weight:800;letter-spacing:.04em;opacity:.85;white-space:nowrap}
+.eectcell .ev{font-size:1.02rem;font-weight:900;font-variant-numeric:tabular-nums}
+.eectcell.landby{background:#dc2626;border-color:#dc2626;color:#fff}
+.eectcell.rtbby{background:#f59e0b;border-color:#f59e0b;color:#111}
+.eectbufrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px;flex-wrap:wrap}
+.eectbuflbl{font-size:.76rem;font-weight:800}
+.eectbufpills{display:flex;gap:5px}
+.eectbufpill{min-height:36px;min-width:52px;padding:4px 10px;border-radius:999px;border:2px solid #5B7A9D;background:transparent;color:inherit;font-weight:900;font-size:.82rem;cursor:pointer}
+.eectbufpill[aria-pressed="true"]{background:#f59e0b;border-color:#f59e0b;color:#111}
+.eectnote{margin-top:6px;font-size:.7rem;opacity:.8}
+.eectpill{margin-left:auto;padding:4px 9px;border-radius:999px;border:2px solid #5B7A9D;font-weight:900;font-size:.76rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.eectpill[data-tier="amber"]{background:#f59e0b;border-color:#f59e0b;color:#111}
+.eectpill[data-tier="red"]{background:#dc2626;border-color:#dc2626;color:#fff}
+.eectpill[data-tier="night"]{background:#1e1b4b;border-color:#818cf8;color:#e0e7ff}
+@media (max-width:420px){.eectgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.eectbanner{font-size:.76rem}.eectcell .ev{font-size:.98rem}}
+body.light .eectsrc{color:#1e293b}

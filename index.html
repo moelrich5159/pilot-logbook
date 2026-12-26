@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Fire Bug">
 <meta name="theme-color" content="#060c18">
-<link rel="stylesheet" href="./styles.css?v=36.4">
+<link rel="stylesheet" href="./styles.css?v=36.5">
 </head>
 <body class="dark">
 <div class="demobanner hidden" id="demoBanner" role="status">
@@ -36,6 +36,12 @@
     <button class="iconbtn" id="themeBtn" type="button" aria-label="Toggle light or dark mode">☀</button>
   </div>
 </header>
+
+<!-- v36.5: MATOC daylight / EECT cutoff warning banner (sticky under the app header, all tabs) -->
+<div class="eectbanner hidden" id="eectBanner" role="alert" aria-live="assertive" data-tier="">
+  <span class="eectbannertxt" id="eectBannerTxt"></span>
+  <button type="button" class="eectdismiss" id="eectDismissBtn" aria-label="Dismiss this daylight warning">&times;</button>
+</div>
 
 <!-- Sticky Top Flight & Bug-Out Cockpit HUD (v27) -->
 <div class="cockpithud hidden" id="cockpitHud" role="region" aria-label="Flight Timer and Bug-Out HUD">
@@ -406,6 +412,17 @@
         <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
         <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
       </div>
+      <!-- v36.5: Daylight & EECT Cutoff (MATOC) -->
+      <div class="eectstrip" id="eectStrip" aria-label="Daylight and EECT cutoff">
+        <div class="eectstriphead"><span class="eectstriptitle">Daylight &amp; EECT Cutoff (MATOC)</span><span class="eectsrc" id="eectSrc">&mdash;</span></div>
+        <div class="eectgrid" id="eectGrid"></div>
+        <div class="eectbufrow"><span class="eectbuflbl">RTB buffer before EECT</span><span class="eectbufpills" id="eectBufPills" role="group" aria-label="RTB buffer minutes">
+          <button type="button" class="eectbufpill" data-rtb-buf="15" aria-pressed="false">15m</button>
+          <button type="button" class="eectbufpill" data-rtb-buf="30" aria-pressed="true">30m</button>
+          <button type="button" class="eectbufpill" data-rtb-buf="45" aria-pressed="false">45m</button>
+        </span></div>
+        <div class="eectnote">Day VFR ops end at EECT (end of evening civil twilight, sun 6&deg; below horizon). Land by EECT.</div>
+      </div>
     </div>
 
     <!-- v33/v34: Route (ICAO), GPS auto-altitude, Landings / LANDED / SHUTDOWN, FUEL? hot refuel vs shutdown -->
@@ -529,7 +546,7 @@
 
   <!-- ======================= COCKPIT (v36.4): Fuel Check, Dips & Drops, Frequency Card, GPS Converter ======================= -->
   <section class="view" id="view-cockpit" aria-labelledby="cockpitTitle">
-    <div class="viewhead"><h2 id="cockpitTitle">Cockpit</h2><span class="offlinepill">OFFLINE OK</span></div>
+    <div class="viewhead"><h2 id="cockpitTitle">Cockpit</h2><span class="eectpill" id="cockpitEectPill" aria-live="polite">EECT &mdash;</span><span class="offlinepill">OFFLINE OK</span></div>
     <div class="cockpitjumps" id="cockpitJumps" role="navigation" aria-label="Cockpit tools">
       <button type="button" class="cockpitjumpbtn" data-cockpit-jump="fuel">Fuel</button>
       <button type="button" class="cockpitjumpbtn" data-cockpit-jump="dips">Dips &amp; Drops</button>
@@ -1025,11 +1042,12 @@
   </div>
 </div>
 
-<script src="./airports-icao.js?v=36.4"></script>
-<script src="./part95.js?v=36.4"></script>
-<script src="./gps-convert.js?v=36.4"></script>
-<script src="./app.js?v=36.4"></script>
-<script src="./qrgen.js?v=36.4"></script>
-<script src="./hmgb.js?v=36.4"></script>
+<script src="./solar.js?v=36.5"></script>
+<script src="./airports-icao.js?v=36.5"></script>
+<script src="./part95.js?v=36.5"></script>
+<script src="./gps-convert.js?v=36.5"></script>
+<script src="./app.js?v=36.5"></script>
+<script src="./qrgen.js?v=36.5"></script>
+<script src="./hmgb.js?v=36.5"></script>
 </body>
 </html>

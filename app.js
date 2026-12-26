@@ -3868,6 +3868,7 @@
     initDuty();
     initReserveSetting();
     if (window.FBHmgb && window.FBHmgb.init) window.FBHmgb.init();
+    initSolar();
   }
   // If the app is already open (e.g. Home Screen PWA) and the 1-tap link only changes the hash, handle it too.
   window.addEventListener('hashchange', function () { if ((location.hash || '').indexOf('#connect=') === 0) handleConnectHash(); });
@@ -4473,6 +4474,7 @@
     $('fireStripName').textContent = fire || 'No fire selected';
   }
   function syncHudTopOffset() {
+    if (typeof syncSolarOffsets === 'function' && $('eectBanner')) { syncSolarOffsets(); return; }
     var hdr = document.querySelector('header.top');
     if (hdr) document.documentElement.style.setProperty('--hud-top', Math.round(hdr.getBoundingClientRect().height) + 'px');
   }
@@ -6862,6 +6864,211 @@
       renderFreqCard();
     });
     renderFreqCard();
+  }
+
+
+  // ======================= v36.5: MATOC daylight / EECT cutoff tracker + warning banner =======================
+  // Day VFR ops end at EECT (End of Evening Civil Twilight, sun 6 deg below horizon); night runs EECT -> BMCT.
+  var EECT_BUF_LS = 'hlog.rtbBufferMin.v365';
+  var EECT_DISMISS_LS = 'hlog.eectDismiss.v365';
+  var solarTestNow = null;       // test hook override (ms)
+  var solarTestLoc = null;       // test hook location override
+  var solarTimer = null;
+
+  function solarNow() { return solarTestNow !== null ? solarTestNow : Date.now(); }
+  function rtbBufferMin() { var v = int(load(EECT_BUF_LS, 30)); return (v === 15 || v === 30 || v === 45) ? v : 30; }
+  function setRtbBufferMin(v) { v = int(v); if (v === 15 || v === 30 || v === 45) save(EECT_BUF_LS, v); renderSolar(); }
+
+  function solarGpsFix() {
+    var fix = null;
+    try { var f = flowState(); if (f && f.gps && isFinite(f.gps.lat) && isFinite(f.gps.lon)) fix = f.gps; } catch (x) {}
+    if (!fix) { var lf = load(LAST_FIX_LS, null); if (lf && isFinite(lf.lat) && isFinite(lf.lon)) fix = lf; }
+    if (!fix) return null;
+    // "Live" fix: taken within the last 12 hours (older fixes fall through to the departure / helibase).
+    if (fix.t && Math.abs(Date.now() - +fix.t) > 12 * 3600000) return null;
+    return fix;
+  }
+  function solarActiveHelibase() {
+    try {
+      var s = (window.FBHmgb && window.FBHmgb.store) ? window.FBHmgb.store() : load('hlog.hmgb.v36', null);
+      var b = s && s.bases && s.bases[s.activeBaseId];
+      if (b && isFinite(+b.lat) && isFinite(+b.lon) && b.lat !== null && b.lon !== null && !(+b.lat === 0 && +b.lon === 0)) {
+        return { lat: +b.lat, lon: +b.lon, id: b.code || b.id || s.activeBaseId };
+      }
+    } catch (x) {}
+    return null;
+  }
+  // 1) live GPS fix, 2) active FROM departure / weather-brief station, 3) active helibase (Salmon KSMN fallback).
+  function solarLocation() {
+    if (solarTestLoc) return solarTestLoc;
+    var fix = solarGpsFix();
+    if (fix) {
+      var here = null;
+      try { here = classifyFix(fix.lat, fix.lon); } catch (x) {}
+      var tag = here && !here.off && here.code ? here.code + ' ' : '';
+      return { lat: +fix.lat, lon: +fix.lon, id: 'GPS', label: 'GPS ' + tag + '(+' + (+fix.lat).toFixed(2) + ', ' + (+fix.lon).toFixed(2) + ')', src: 'gps' };
+    }
+    var dep = '';
+    try { dep = flowDeparture(); } catch (x) {}
+    var ap = dep ? airportByIcao(dep) : null;
+    if (ap) return { lat: ap.lat, lon: ap.lon, id: ap.icao, label: ap.icao + ' departure', src: 'dep' };
+    var st = '';
+    try { st = (wxStore().manual || {}).station || ''; } catch (x) {}
+    var wa = st ? airportByIcao(st) : null;
+    if (wa) return { lat: wa.lat, lon: wa.lon, id: wa.icao, label: wa.icao + ' wx brief', src: 'wx' };
+    var hb = solarActiveHelibase();
+    if (hb) return { lat: hb.lat, lon: hb.lon, id: hb.id, label: hb.id + ' helibase', src: 'base' };
+    return { lat: 45.1222, lon: -113.882, id: 'KSMN', label: 'KSMN helibase', src: 'base' };
+  }
+
+  function fmtRem(min) {
+    min = Math.max(0, Math.ceil(min));
+    if (min >= 60) return Math.floor(min / 60) + 'H ' + pad(min % 60) + 'M';
+    return min + 'M';
+  }
+  function solarDay(ms, loc) {
+    return window.FireBugSolar.solarTimes(new Date(ms), loc.lat, loc.lon);
+  }
+  // Full daylight status at time "now". Uses the solar events around "now" (yesterday / today / tomorrow),
+  // so it stays correct when EECT falls after local midnight (e.g. high-latitude summer, or a device in another time zone).
+  function solarStatus(now) {
+    now = now === undefined ? solarNow() : now;
+    var loc = solarLocation();
+    var buf = rtbBufferMin();
+    var t = solarDay(now, loc);
+    var st = { now: now, loc: loc, today: t, buf: buf, tier: 'none', eectMs: t.eectMs, bmctMs: t.bmctMs, nightEectMs: null, polar: t.polar };
+    if (t.eectMs) st.rtbMs = t.eectMs - buf * 60000;
+    var days = [solarDay(now - 86400000, loc), t, solarDay(now + 86400000, loc)];
+    var evs = [];
+    days.forEach(function (d) {
+      if (d.bmctMs !== null) evs.push({ k: 'bmct', ms: d.bmctMs, date: d.date });
+      if (d.eectMs !== null) evs.push({ k: 'eect', ms: d.eectMs, date: d.date });
+    });
+    evs.sort(function (a, b) { return a.ms - b.ms; });
+    var prev = null, next = null;
+    evs.forEach(function (e) { if (e.ms <= now) prev = e; else if (!next) next = e; });
+    if (!evs.length) {
+      st.tier = t.polar === 'night' ? 'night' : 'none';
+      return st;
+    }
+    if (prev && prev.k === 'eect') {
+      // Night: after an EECT and before the next BMCT.
+      st.tier = 'night';
+      st.nightEectMs = prev.ms;
+      st.nightKey = prev.date;
+    } else {
+      var eect = next && next.k === 'eect' ? next : null;
+      if (!eect) { st.tier = 'none'; return st; } // midnight sun
+      st.eectMs = eect.ms;
+      st.eectDate = eect.date;
+      st.minsToEect = (eect.ms - now) / 60000;
+      st.rtbMs = eect.ms - buf * 60000;
+      if (st.minsToEect <= 20) st.tier = 'red';
+      else if (st.minsToEect <= 60 || now >= st.rtbMs) st.tier = 'amber';
+    }
+    return st;
+  }
+  function solarDismissState() { var d = load(EECT_DISMISS_LS, null); return d && typeof d === 'object' ? d : {}; }
+  function solarBannerText(st) {
+    var F = window.FireBugSolar.fmtLocal;
+    if (st.tier === 'amber') return 'CAUTION \u00b7 APPROACHING EECT \u2014 RTB BY ' + F(st.rtbMs) + ' \u00b7 LAND BY ' + F(st.eectMs) + ' (EECT IN ' + Math.max(0, Math.ceil(st.minsToEect)) + ' MIN)';
+    if (st.tier === 'red') return 'WARNING \u00b7 DAY OPS CUTOFF \u2014 LAND BY ' + F(st.eectMs) + ' (EECT IN ' + Math.max(0, Math.ceil(st.minsToEect)) + ' MIN)';
+    if (st.tier === 'night') return 'NIGHT' + (st.nightEectMs ? ' (PAST EECT ' + F(st.nightEectMs) + ')' : ' (POLAR NIGHT)') + ' \u2014 DAY VFR OPS CLOSED';
+    return '';
+  }
+  function solarNightOpsOpen() {
+    try { if (flightTimerState().running) return true; } catch (x) {}
+    try { if (activeDuty()) return true; } catch (x) {}
+    return false;
+  }
+  function renderSolar() {
+    if (!window.FireBugSolar) return;
+    var st = solarStatus();
+    var F = window.FireBugSolar.fmtLocal;
+    var t = st.today;
+    var grid = $('eectGrid');
+    if (grid) {
+      grid.innerHTML =
+        '<div class="eectcell"><span class="el">BMCT</span><span class="ev" id="eectBmct">' + t.bmct + '</span></div>' +
+        '<div class="eectcell"><span class="el">SUNRISE</span><span class="ev" id="eectSunrise">' + t.sunrise + '</span></div>' +
+        '<div class="eectcell"><span class="el">SUNSET</span><span class="ev" id="eectSunset">' + t.sunset + '</span></div>' +
+        '<div class="eectcell landby"><span class="el">LAND BY (EECT)</span><span class="ev" id="eectLandBy">' + t.eect + '</span></div>' +
+        '<div class="eectcell rtbby"><span class="el">RTB BY</span><span class="ev" id="eectRtbBy">' + (t.eectMs ? F(st.rtbMs) : '\u2014') + '</span></div>';
+    }
+    if ($('eectSrc')) $('eectSrc').textContent = st.loc.label + (t.tz ? ' \u00b7 ' + t.tz : '') + (t.polar === 'day' ? ' \u00b7 24-HR DAYLIGHT' : '');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-rtb-buf]'), function (b) {
+      b.setAttribute('aria-pressed', int(b.dataset.rtbBuf) === st.buf ? 'true' : 'false');
+    });
+    var pill = $('cockpitEectPill');
+    if (pill) {
+      var pt;
+      if (t.eectMs === null) pt = t.polar === 'night' ? 'POLAR NIGHT' : 'EECT \u2014 24H DAYLIGHT';
+      else if (st.tier === 'night') pt = st.now < t.bmctMs ? 'BMCT ' + t.bmct + ' \u00b7 NIGHT' : 'EECT ' + t.eect + ' \u00b7 PAST EECT';
+      else pt = 'EECT ' + t.eect + ' \u00b7 ' + fmtRem(st.minsToEect) + ' REM';
+      pill.textContent = pt;
+      pill.dataset.tier = st.tier === 'none' ? '' : st.tier;
+      pill.title = 'Daylight cutoff at ' + st.loc.label;
+    }
+    var banner = $('eectBanner');
+    if (banner) {
+      var show = st.tier !== 'none';
+      var dis = solarDismissState();
+      if (show && st.tier === 'night') {
+        // Night banner: when a flight or duty day is open, unless dismissed for this night.
+        if (dis.night && dis.night === (st.nightKey || t.date)) show = false;
+      } else if (show) {
+        if (dis.tier === st.tier && dis.date === t.date) show = false;
+      }
+      banner.classList.toggle('hidden', !show);
+      banner.dataset.tier = show ? st.tier : '';
+      if ($('eectBannerTxt')) $('eectBannerTxt').textContent = show ? solarBannerText(st) : '';
+    }
+    syncSolarOffsets();
+  }
+  function syncSolarOffsets() {
+    var hdr = document.querySelector('header.top');
+    var banner = $('eectBanner');
+    if (!hdr) return;
+    var bh = banner && !banner.classList.contains('hidden') ? Math.round(banner.getBoundingClientRect().height) : 0;
+    if (banner) banner.style.top = Math.round(hdr.getBoundingClientRect().height) + 'px';
+    document.documentElement.style.setProperty('--hud-top', (Math.round(hdr.getBoundingClientRect().height) + bh) + 'px');
+  }
+  function initSolar() {
+    var pills = $('eectBufPills');
+    if (pills) pills.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-rtb-buf]');
+      if (b) setRtbBufferMin(b.dataset.rtbBuf);
+    });
+    if ($('eectDismissBtn')) $('eectDismissBtn').addEventListener('click', function () {
+      var st = solarStatus();
+      var d = solarDismissState();
+      if (st.tier === 'night') d.night = st.nightKey || st.today.date;
+      else if (st.tier === 'amber' || st.tier === 'red') { d.tier = st.tier; d.date = st.today.date; }
+      save(EECT_DISMISS_LS, d);
+      renderSolar();
+    });
+    window.addEventListener('resize', syncSolarOffsets);
+    if (!solarTimer) solarTimer = setInterval(renderSolar, 15000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) renderSolar(); });
+    renderSolar();
+    window.__firebugSolarTest = {
+      solarTimes: function (date, lat, lon) { return window.FireBugSolar.solarTimes(date, lat, lon); },
+      status: function () { return solarStatus(); },
+      location: solarLocation,
+      setNow: function (v) { solarTestNow = v === null || v === undefined ? null : (typeof v === 'number' ? v : new Date(v).getTime()); renderSolar(); return solarStatus(); },
+      // Minutes before today's EECT (negative = after EECT).
+      setMinutesBeforeEect: function (m) {
+        solarTestNow = null;
+        var st = solarStatus(Date.now());
+        if (st.today.eectMs === null) return st;
+        solarTestNow = st.today.eectMs - (+m) * 60000;
+        renderSolar();
+        return solarStatus();
+      },
+      setLocation: function (lat, lon, id) { solarTestLoc = lat === null ? null : { lat: +lat, lon: +lon, id: id || 'TEST', label: (id || 'TEST') + ' test', src: 'test' }; renderSolar(); return solarLocation(); },
+      clearDismiss: function () { save(EECT_DISMISS_LS, {}); renderSolar(); },
+      buffer: rtbBufferMin
+    };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
