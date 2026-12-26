@@ -4694,7 +4694,10 @@
   // TAKEOFF (also manual Takeoff Time entry): grab GPS, auto altitude = MSL + 1,000 ft, nearest ICAO, Mountain check.
   function onTakeoffGps() {
     var f = flowState();
-    f.tookOff = true; saveFlow(f);
+    f.tookOff = true;
+    // Lock this flight's departure now, so LANDED updating "last landed" can't change where it took off from.
+    if (!f.dep && !f.depManual && lastLandedIcao()) f.dep = lastLandedIcao();
+    saveFlow(f);
     renderFlow();
     requestPilotGps(function (pos) {
       var f = flowState();
@@ -4703,7 +4706,8 @@
       save(LAST_FIX_LS, f.gps);
       var near = findNearestAirports(lat, lon, 1)[0];
       var dep = flowDeparture(f);
-      if (!dep && near) { dep = near.airport.icao; f.dep = dep; rememberIcao(dep); }
+      if (!dep && near && !f.depManual) { dep = near.airport.icao; rememberIcao(dep); }
+      if (dep && !f.dep) f.dep = dep;
       applyAltitude(f, pos, (near && near.airport.icao) || dep);
       saveFlow(f);
       mtnRememberGps(lat, lon);
@@ -4724,6 +4728,7 @@
 
   function recordLanding(count) {
     var f = flowState();
+    if (!f.dep && !f.depManual && lastLandedIcao()) f.dep = lastLandedIcao();
     f.landings = count !== undefined ? count : (f.landings + 1);
     f.landed = true;
     saveFlow(f);
@@ -4834,7 +4839,26 @@
   function flowRoute(f) {
     f = f || flowState();
     var dep = flowDeparture(f), arr = f.arr;
-    if (dep && arr && dep !== arr) return dep + '-' + arr;
+    return buildRouteString(dep, arr, opsRouteFireName(), f.landed);
+  }
+  // v33: historical route "From → To" / "From → Fire → To".
+  function opsRouteFireName() {
+    var d = dipState();
+    var c = dipCounts(d);
+    var fire = '';
+    try { fire = String(pickCurrent('fire') || d.fire || '').trim(); } catch (x) { fire = String(d.fire || '').trim(); }
+    return (fire && opsIsFireFlight(d, c)) ? fire : '';
+  }
+  function buildRouteString(dep, arr, fire, landed) {
+    dep = normIcao(dep); arr = normIcao(arr);
+    if (!arr && dep && landed) arr = dep; // landed without a detected airport: assume back at base
+    if (fire) {
+      if (dep && !arr) arr = dep; // fire sorties are typically out-and-back to the same base
+      if (dep && arr) return dep + ' → ' + fire + ' → ' + arr;
+      if (arr) return fire + ' → ' + arr;
+      return fire;
+    }
+    if (dep && arr) return dep + ' → ' + arr;
     return dep || arr || '';
   }
   function renderFlow() {
@@ -4954,7 +4978,9 @@
   }
   function applyRouteToForm(dep, arr) {
     dep = normIcao(dep); arr = normIcao(arr);
-    var r = dep && arr && dep !== arr ? dep + '-' + arr : (dep || arr);
+    var fire = ($('fFire') && $('fFire').checked) ? (remarksField($('fRemarks').value, 'Fire') || '') : '';
+    if (!fire && opsDraftPending) fire = opsRouteFireName();
+    var r = buildRouteString(dep, arr, fire, false);
     if (r) $('fRoute').value = r;
   }
   function newHitch() {
