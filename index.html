@@ -6,10 +6,10 @@
 <title>Fire Bug</title>
 <meta name="description" content="Offline-capable helicopter pilot logbook with Google Sheets backup, CSV/JSON export and printable FAA-style logbook pages.">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./favicon.ico?v=35" sizes="any">
-<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v=35">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=35">
-<link rel="apple-touch-icon" href="./apple-touch-icon.png?v=35">
+<link rel="icon" href="./favicon.ico?v=36" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v=36">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=36">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png?v=36">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -27,7 +27,7 @@
 </div>
 <header class="top">
   <div class="toprow">
-    <img src="./icon-192.png?v=35" alt="" class="logo" width="40" height="40">
+    <img src="./icon-192.png?v=36" alt="" class="logo" width="40" height="40">
     <div class="brand">
       <h1>Fire Bug</h1>
       <div class="sub" id="headerSub">Offline-ready · backed up to Google Sheets</div>
@@ -471,7 +471,7 @@
       </div>
       <div class="fuelpair">
         <div class="fout reserve" id="fbReserveBox">
-          <div class="l">Time to 450 lbs</div>
+          <div class="l" id="fbReserveTitle">Time to 450 lbs</div>
           <div class="v" id="fbToReserve">&mdash;</div>
           <div class="u" id="fbReserveNote">to reserve</div>
         </div>
@@ -483,6 +483,17 @@
       </div>
       <div class="fuelburned" id="fbBurnedLine"><span id="fbBurnedWrap">Fuel Burned: <strong id="fbBurned">&mdash;</strong></span><span class="checkstamp" id="fbCheckStamp"></span></div>
       <p class="fuelmsg" id="fbMsg">Tap START FUEL to begin.</p>
+      <!-- v36: customizable fuel reserve check -->
+      <div class="reservecfg" id="reserveCfg">
+        <label class="reservecfglbl" for="fbReserveSetInput">Fuel Reserve Check <span class="muted small" id="fbReserveSetNote">Reserve check: 450 lb (default)</span></label>
+        <div class="reservecfgrow">
+          <input type="number" inputmode="numeric" min="0" max="9999" step="10" id="fbReserveSetInput" value="450" aria-label="Fuel reserve check in pounds">
+          <span class="reservecfgunit">lbs</span>
+          <button type="button" class="reservepreset" data-reserve-preset="450" aria-pressed="true">450 lb<br><small>UH-60</small></button>
+          <button type="button" class="reservepreset" data-reserve-preset="200" aria-pressed="false">200 lb<br><small>Type 2</small></button>
+          <button type="button" class="reservepreset" data-reserve-preset="150" aria-pressed="false">150 lb<br><small>Type 3</small></button>
+        </div>
+      </div>
       <!-- Air Attack / RTB: Bingo Fuel, Time On Station, Bug-Out -->
       <div class="rtbstrip" id="rtbStrip">
         <div class="rtbhead"><span class="rtbtitle">Air Attack / RTB</span><span class="rtbtag" id="fbReserveTag">450 lb reserve</span></div>
@@ -862,6 +873,12 @@
       <a class="btn block" href="./?demo=1" id="openDemoLink">Open Demo Mode</a>
     </div>
   </section>
+  <!-- ======================= TAB: HMGB (v36) ======================= -->
+  <section class="view" id="view-hmgb" aria-labelledby="hmgbTitle">
+    <div class="viewhead"><h2 id="hmgbTitle">HMGB &middot; Helibase Ops</h2><span class="offlinepill">OFFLINE OK</span></div>
+    <div id="hmgbRoot"></div>
+  </section>
+
 </main>
 
 <nav class="tabs" aria-label="Main">
@@ -871,6 +888,7 @@
   <button type="button" class="tab" data-view="history"><span class="ticon">&#9776;</span><span>Logbook</span></button>
   <button type="button" class="tab" data-view="totals"><span class="ticon">&#931;</span><span>Totals</span></button>
   <button type="button" class="tab" data-view="limits"><span class="ticon">&#9201;</span><span>USFS</span></button>
+  <button type="button" class="tab" data-view="hmgb"><span class="ticon">&#9873;</span><span>HMGB</span></button>
   <button type="button" class="tab" data-view="backup"><span class="ticon">&#9729;</span><span>Backup</span></button>
 </nav>
 
@@ -975,5 +993,7 @@
 <script src="./part95.js"></script>
 <script src="./gps-convert.js"></script>
 <script src="./app.js"></script>
+<script src="./qrgen.js"></script>
+<script src="./hmgb.js"></script>
 </body>
 </html>

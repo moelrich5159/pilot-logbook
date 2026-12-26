@@ -264,13 +264,14 @@
     if (!opts.fromPop && prev && prev !== v && window.history && history.pushState) {
       try { history.pushState({ view: v }, '', location.pathname + location.search + '#' + v); } catch (_) {}
     }
-    ['log', 'history', 'totals', 'limits', 'fuel', 'backup', 'gps', 'duty'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
+    ['log', 'history', 'totals', 'limits', 'fuel', 'backup', 'gps', 'duty', 'hmgb'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v || (v === 'gps' && b.dataset.view === 'fuel')); });
     if (v === 'history') renderHistory();
     if (v === 'totals') renderTotals();
     if (v === 'backup') renderBackup();
     if (v === 'limits') renderLimits();
     if (v === 'duty') renderDuty();
+    if (v === 'hmgb' && window.FBHmgb) window.FBHmgb.render();
     if (v === 'fuel') { renderFuel(); renderFlightTimer(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsTiles(); renderOpsPreview(); }
     if (typeof renderCockpitHud === 'function') renderCockpitHud();
     if (v === 'log' && !state.editingId && $('fHobbsEnd').value === '') prefillFormHobbs();
@@ -1275,7 +1276,7 @@
     else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
     else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
     var n = state.entries.length;
-    $('headerSub').textContent = (navigator.onLine ? 'Online' : 'Offline') + ' · saved on this device · v35';
+    $('headerSub').textContent = (navigator.onLine ? 'Online' : 'Offline') + ' · saved on this device · v36';
   }
   function readSettingsForm() {
     state.settings.sheetUrl = $('sSheetUrl').value.trim();
@@ -2018,9 +2019,10 @@
     if (mins < 1) { out.msg = 'Less than 1 minute since Start Fuel \u2014 check again shortly.'; return out; }
     out.rate = out.burned / (mins / 60);
     // v33: true 450 lb reserve floor. Usable fuel = current fuel - 450 lbs.
-    out.companyFloor = DEFAULT_COMPANY_MIN_FUEL_LBS;
-    out.timeReserveLbs = RESERVE_LBS;
-    out.reserve = RESERVE_LBS;
+    var rsv = reserveLbs();
+    out.companyFloor = rsv;
+    out.timeReserveLbs = rsv;
+    out.reserve = rsv;
     out.floorGoverns = true;
     // Live countdown: subtract time passed since the last check.
     var sinceCheckHrs = Math.max(0, Date.now() - f.checkTime) / 3600000;
@@ -2073,7 +2075,7 @@
     box.classList.remove('st-green', 'st-amber', 'st-red');
     if (!c.ok) {
       set('fbRate', '\u2014'); set('fbRateMin', 'lbs/hr'); set('fbEndure', '\u2014'); set('fbToReserve', '\u2014');
-      set('fbReserveNote', RESERVE_LABEL);
+      set('fbReserveNote', reserveLabelText());
       renderRtb(c);
       $('fbBurned').textContent = (!isNaN(c.burned) && f.checkTime) ? Math.round(c.burned).toLocaleString() + ' lbs' : '\u2014';
       $('fbCheckStamp').textContent = f.checkTime ? 'Checked ' + clockHM(f.checkTime) : '';
@@ -2085,7 +2087,7 @@
     set('fbRateMin', 'lbs/hr \u00b7 ' + (Math.round(c.rate / 60 * 10) / 10).toFixed(1) + ' lbs/min');
     set('fbEndure', c.endure <= 0 ? '0h 00m' : hm(c.endure));
     set('fbToReserve', c.toRes <= 0 ? '0h 00m' : hm(c.toRes));
-    set('fbReserveNote', '450 lb reserve \u00b7 live');
+    set('fbReserveNote', reserveLabelText() + ' \u00b7 live');
     renderRtb(c);
     if (c.toRes <= 0 || c.toRes < 10 / 60) box.classList.add('st-red');
     else if (c.toRes < 0.5) box.classList.add('st-amber');
@@ -2129,9 +2131,49 @@
   // ======================= Air Attack / RTB: Bingo Fuel, On Station, Bug-Out (v16) =======================
   // USFS MATOC B.15(b)(14), p. 61 requires the 14 CFR 91 VFR 20-minute reserve. Matt plans to land with 30 minutes
   // as a safe margin, and never below the 400 lb company minimum fuel. Both are constants so they are easy to change.
-  var RESERVE_LBS = 450;
-  var DEFAULT_COMPANY_MIN_FUEL_LBS = RESERVE_LBS;
+  // v36: customizable fuel reserve check. Default 450 lb (UH-60 / Black Hawk). Per-aircraft/pilot setting in lbs.
+  var RESERVE_LS = 'hlog.fuelReserve.v36';
+  var DEFAULT_RESERVE_LBS = 450;
+  function reserveLbs() {
+    var v = load(RESERVE_LS, null);
+    if (v && typeof v === 'object') v = v.lbs;
+    var n = parseFloat(v);
+    if (!isFinite(n) || n < 0 || n > 9999) return DEFAULT_RESERVE_LBS;
+    return Math.round(n);
+  }
+  function setReserveLbs(v) {
+    var n = parseFloat(v);
+    if (!isFinite(n) || n < 0 || n > 9999) return false;
+    save(RESERVE_LS, { lbs: Math.round(n), updatedAt: nowISO() });
+    renderReserveSetting();
+    renderFuel();
+    return true;
+  }
+  function reserveLabelText() { return reserveLbs().toLocaleString() + ' lb reserve'; }
+  var RESERVE_LBS = DEFAULT_RESERVE_LBS;
+  var DEFAULT_COMPANY_MIN_FUEL_LBS = DEFAULT_RESERVE_LBS;
   var RESERVE_LABEL = '450 lb reserve';
+  function renderReserveSetting() {
+    var lbs = reserveLbs();
+    if ($('fbReserveSetInput') && document.activeElement !== $('fbReserveSetInput')) $('fbReserveSetInput').value = String(lbs);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-reserve-preset]'), function (b) {
+      b.classList.toggle('active', +b.dataset.reservePreset === lbs);
+      b.setAttribute('aria-pressed', +b.dataset.reservePreset === lbs ? 'true' : 'false');
+    });
+    if ($('fbReserveSetNote')) $('fbReserveSetNote').textContent = 'Reserve check: ' + lbs.toLocaleString() + ' lb' + (lbs === DEFAULT_RESERVE_LBS ? ' (default)' : '');
+    var t = $('fbReserveTitle'); if (t) t.textContent = 'Time to ' + lbs.toLocaleString() + ' lbs';
+  }
+  function initReserveSetting() {
+    if (!$('fbReserveSetInput')) return;
+    renderReserveSetting();
+    $('fbReserveSetInput').addEventListener('change', function () {
+      if (!setReserveLbs(this.value)) { toast('Enter reserve in lbs (0\u20139,999)'); renderReserveSetting(); }
+      else toast('Fuel reserve check set to ' + reserveLbs().toLocaleString() + ' lb');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-reserve-preset]'), function (b) {
+      b.addEventListener('click', function () { setReserveLbs(b.dataset.reservePreset); toast('Fuel reserve check set to ' + reserveLbs().toLocaleString() + ' lb'); });
+    });
+  }
   function stationFmt(mins) {
     var m = Math.round(mins);
     if (m < 60) return m + 'm';
@@ -2181,7 +2223,7 @@
     var box = $('fbStationBox');
     box.classList.remove('st-green', 'st-amber', 'st-red');
     $('fbBingoBox').classList.remove('bingo-now');
-    tag.textContent = RESERVE_LABEL;
+    tag.textContent = reserveLabelText();
     if (!r.ready || r.reserveOnly) {
       $('fbBingo').textContent = '\u2014';
       $('fbBingoNote').textContent = c.ok && !r.rtbSet ? 'set RTB time' : 'lbs';
@@ -2189,7 +2231,7 @@
       $('fbStationNote').textContent = 'time left';
       if (r.reserveOnly) {
         $('fbBugOut').textContent = clockHM(r.bugOutTs);
-        $('fbBugOutNote').textContent = r.timeOnStationMin <= 0 ? 'AT 450 lbs' : 'LCL \u00b7 to 450 lbs';
+        $('fbBugOutNote').textContent = r.timeOnStationMin <= 0 ? 'AT ' + reserveLbs().toLocaleString() + ' lbs' : 'LCL \u00b7 to ' + reserveLbs().toLocaleString() + ' lbs';
       } else {
       $('fbBugOut').textContent = '\u2014';
       $('fbBugOutNote').textContent = 'LCL';
@@ -3753,6 +3795,8 @@
     handleConnectHash();
     initFlow();
     initDuty();
+    initReserveSetting();
+    if (window.FBHmgb && window.FBHmgb.init) window.FBHmgb.init();
   }
   // If the app is already open (e.g. Home Screen PWA) and the 1-tap link only changes the hash, handle it too.
   window.addEventListener('hashchange', function () { if ((location.hash || '').indexOf('#connect=') === 0) handleConnectHash(); });
@@ -4442,7 +4486,7 @@
         triggerCockpitAlert({
           badge: 'BINGO FUEL / RTB',
           title: 'BUG OUT NOW \u2014 RTB',
-          reason: r.reserveOnly ? 'Fuel is at the 450 lb reserve. Land now.' : 'Zero time on station remaining. Turn for base now to land with the 450 lb reserve.',
+          reason: r.reserveOnly ? 'Fuel is at the ' + reserveLabelText() + '. Land now.' : 'Zero time on station remaining. Turn for base now to land with the ' + reserveLabelText() + '.',
           urgent: true
         });
       } else if (minsLeft <= 5 && !st.bug5) {
@@ -4450,7 +4494,7 @@
         triggerCockpitAlert({
           badge: '5 MIN WARNING',
           title: '5 MIN TO BUG OUT',
-          reason: r.reserveOnly ? '5 minutes or less until fuel reaches the 450 lb reserve.' : '5 minutes or less remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
+          reason: r.reserveOnly ? '5 minutes or less until fuel reaches the ' + reserveLabelText() + '.' : '5 minutes or less remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
           urgent: true
         });
       } else if (minsLeft <= 10 && !st.bug10) {
@@ -4458,7 +4502,7 @@
         triggerCockpitAlert({
           badge: '10 MIN WARNING',
           title: '10 MIN TO BUG OUT',
-          reason: r.reserveOnly ? '10 minutes until fuel reaches the 450 lb reserve.' : '10 minutes remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
+          reason: r.reserveOnly ? '10 minutes until fuel reaches the ' + reserveLabelText() + '.' : '10 minutes remaining on station before Bingo Fuel (' + r.bingoFuelLbs.toLocaleString() + ' lbs).',
           urgent: false
         });
       }
@@ -4518,7 +4562,7 @@
         cd.textContent = 'RTB NOW!';
         hud.classList.add('hud-red');
       } else {
-        cd.textContent = stationFmt(r.timeOnStationMin) + (r.reserveOnly ? ' to 450 lbs' : ' left');
+        cd.textContent = stationFmt(r.timeOnStationMin) + (r.reserveOnly ? ' to ' + reserveLbs().toLocaleString() + ' lbs' : ' left');
         if (r.timeOnStationMin <= 10) hud.classList.add('hud-amber');
         else hud.classList.add('hud-green');
       }
@@ -6002,7 +6046,7 @@
     var keepAircraft = $('dutyAircraft') ? $('dutyAircraft').value : '';
     var keepHitch = $('dutyHitch') ? $('dutyHitch').value : '';
     var html = '';
-    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v35</span></div>';
+    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v36</span></div>';
 
     if (!act) {
       html += '<div class="card dutycard" id="dutyStartCard"><h3 class="cardtitle">Start Duty Day</h3>' +
@@ -6050,7 +6094,7 @@
           '<button type="button" class="btn primary dutybig" data-dutynext="flight">PRE-FLIGHT DONE → FLIGHT OPS</button></div>';
       } else if (act.stage === 'flight') {
         html += '<div class="card dutycard" id="dutyFlightCard"><h3 class="cardtitle">Flight Ops</h3>' +
-          '<p class="muted small">450 lb reserve ticker, Hot Refuel vs Shutdown, 4.0 hr / 2-cycle MATOC heads-up, GPS nearest airport / helibase / LZ, auto routes, Mountain time and External Load auto-log all stay on Flight Ops.</p>' +
+          '<p class="muted small">customizable fuel reserve check ticker, Hot Refuel vs Shutdown, 4.0 hr / 2-cycle MATOC heads-up, GPS nearest airport / helibase / LZ, auto routes, Mountain time and External Load auto-log all stay on Flight Ops.</p>' +
           '<button type="button" class="btn primary dutybig" data-dutygo="fuel">OPEN FLIGHT OPS</button>' +
           '<button type="button" class="btn dutybig" data-dutynext="post">FLIGHT OPS DONE → POST-FLIGHT</button></div>';
       } else if (act.stage === 'post') {
@@ -6269,7 +6313,7 @@
     return n;
   }
 
-  window.HLog = { savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, gpsParse: function (s, o) { return window.GpsConvert.parse(s, o); }, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook, matocB24: matocB24, densityAltitude: densityAltitude, wxLocation: wxLocation, wxStore: wxStore, dutyReadout: dutyReadout, dutyStore: dutyStore, startDutyDay: startDutyDay, endDutyDay: endDutyDay, airportByIcao: airportByIcao, findNearestAirports: findNearestAirports, classifyFix: classifyFix, apList: apList, srcBadgeText: srcBadgeText };
+  window.HLog = { reserveLbs: reserveLbs, setReserveLbs: setReserveLbs, showView: showView, todayISO: todayISO, savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, gpsParse: function (s, o) { return window.GpsConvert.parse(s, o); }, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook, matocB24: matocB24, densityAltitude: densityAltitude, wxLocation: wxLocation, wxStore: wxStore, dutyReadout: dutyReadout, dutyStore: dutyStore, startDutyDay: startDutyDay, endDutyDay: endDutyDay, airportByIcao: airportByIcao, findNearestAirports: findNearestAirports, classifyFix: classifyFix, apList: apList, srcBadgeText: srcBadgeText };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
