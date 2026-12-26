@@ -342,6 +342,7 @@
     if ($('fMountainHrsDirect') && document.activeElement !== $('fMountainHrsDirect')) mirrorMtnHrs('fMountainHrs', 'fMountainHrsDirect');
   }
   function resetForm() {
+    formExtManualOff = false;
     state.editingId = null;
     $('flightForm').reset();
     $('entryId').value = '';
@@ -389,6 +390,8 @@
     formFuelStops = normFuelStops(e.fuelStops); formFlowIds = { dep: e.depIcao || '', arr: e.arrIcao || '' }; renderFormFuel();
     $('fBucketChk').checked = (e.longLineHrs || 0) > 0;
     $('fTankedChk').checked = (e.tankedHrs || 0) > 0;
+    // v33: a saved flight with Bucket/Tanked but External Load off was unchecked manually: keep it off.
+    formExtManualOff = ((e.longLineHrs || 0) > 0 || (e.tankedHrs || 0) > 0) && !e.externalLoad && !(e.externalLoadHrs > 0);
     formOrig = { longLineHrs: e.longLineHrs || 0, tankedHrs: e.tankedHrs || 0, totalHrs: e.totalHrs || 0,
       bucket: (e.longLineHrs || 0) > 0, tanked: (e.tankedHrs || 0) > 0, startHobbs: e.startHobbs, endHobbs: e.endHobbs,
       altitudeFt: e.altitudeFt || 0, fuelBurnRate: e.fuelBurnRate || 0, depIcao: e.depIcao || '', arrIcao: e.arrIcao || '' };
@@ -510,9 +513,25 @@
     // Fast fire logging: a new rotorcraft sortie with PIC and SIC left blank is logged as PIC.
     if (!state.editingId && !e.pic && !e.sic && e.totalHrs > 0 && e.category !== 'Fixed Wing') e.pic = e.totalHrs;
     applyMissionExternalLoad(e);
+    // v33: Bucket or Tanked means an external load. Auto-log it unless the pilot manually unchecked External Load.
+    if (($('fBucketChk').checked || $('fTankedChk').checked) && !formExtManualOff && e.totalHrs > 0) {
+      e.externalLoad = true;
+      if (!(e.externalLoadHrs > 0)) e.externalLoadHrs = e.totalHrs;
+    }
+    if (formExtManualOff && state.editingId && !$('fExternalLoad').checked) { e.externalLoad = false; e.externalLoadHrs = 0; }
     return e;
   }
   // Future Long Line / Bucket or Tanked work is external load: count it toward External Load (on top of the 150.0 carry-over).
+  // v33: manual External Load uncheck tracking on the Log Flight / Edit Flight form.
+  var formExtManualOff = false;
+  function syncFormAutoExternalLoad() {
+    if (!$('fExternalLoad')) return;
+    if (($('fBucketChk').checked || $('fTankedChk').checked) && !formExtManualOff) {
+      $('fExternalLoad').checked = true;
+      if (!$('fExternalLoadHrs').value && $('fTotal').value) $('fExternalLoadHrs').value = $('fTotal').value;
+      refreshToggleUI();
+    }
+  }
   function applyMissionExternalLoad(e) {
     if (e.id === 'MIL-BASE-UH60') return e;
     var mission = Math.round(((e.longLineHrs || 0) + (e.tankedHrs || 0)) * 10) / 10;
@@ -2973,6 +2992,7 @@
     if (opsMountainEval().on) { e.mountain = true; e.mountainHrs = hrs; }
     applyMissionExternalLoad(e);
     applyFlowToEntry(e);
+    if ((bucket || tanked) && hrs > 0) { e.externalLoad = true; if (!(e.externalLoadHrs > 0)) e.externalLoadHrs = hrs; }
     return e;
   }
   function opsProblems() {
@@ -3056,6 +3076,8 @@
     if (!$('fRoute').value.trim() && d.fire) $('fRoute').value = d.fire;
     $('fBucketChk').checked = $('opsBucketChk').checked;
     $('fTankedChk').checked = $('opsTankedChk').checked;
+    formExtManualOff = false;
+    syncFormAutoExternalLoad();
     $('fDrops').value = c.drops || '';
     $('fHooks').value = c.hooks || '';
     if (c.drops > 0 || d.fire) $('fFire').checked = true;
@@ -3192,7 +3214,15 @@
     $('fHobbsStart').addEventListener('change', function () {
       if (!state.editingId && this.value !== '' && formTail()) setSavedHobbs(formTail(), this.value);
     });
-    ['fBucketChk', 'fTankedChk'].forEach(function (id) { $(id).addEventListener('change', function () { updateFormMissionState(); syncFormAutoOverwater(); }); });
+    ['fBucketChk', 'fTankedChk'].forEach(function (id) { $(id).addEventListener('change', function () { updateFormMissionState(); syncFormAutoOverwater(); syncFormAutoExternalLoad(); }); });
+    $('fExternalLoad').addEventListener('change', function () {
+      formExtManualOff = !this.checked && ($('fBucketChk').checked || $('fTankedChk').checked);
+    });
+    $('fTotal').addEventListener('input', function () {
+      if ($('fExternalLoad').checked && ($('fBucketChk').checked || $('fTankedChk').checked) && !formExtManualOff && (!$('fExternalLoadHrs').value || $('fExternalLoadHrs').dataset.auto === '1')) {
+        $('fExternalLoadHrs').value = this.value; $('fExternalLoadHrs').dataset.auto = '1';
+      }
+    });
     $('fTotal').addEventListener('input', function () { updateFormMissionState(); syncFormAutoOverwater(); });
     renderOpsPreview();
   }
