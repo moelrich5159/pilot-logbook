@@ -559,58 +559,185 @@
       $('entryList').innerHTML = '<div class="empty">' + (state.entries.length ? 'No flights match this filter.' : 'No flights logged yet. Use “Log Flight” to add your first entry.') + '</div>';
       return;
     }
-    $('entryList').innerHTML = list.map(function (e) {
-      var tags = [];
-      if (e.pic) tags.push('PIC ' + fmt(e.pic));
-      if (e.sic) tags.push('SIC ' + fmt(e.sic));
-      if (e.xc) tags.push('XC ' + fmt(e.xc));
-      if (e.night) tags.push('Night ' + fmt(e.night));
-      if (e.nvg) tags.push('NVG ' + fmt(e.nvg));
-      if (e.overwater) tags.push('Overwater ' + fmt(e.overwaterHrs));
-      if (e.longLine || e.longLineHrs > 0) tags.push({ t: 'Long Line / Bucket ' + fmt(e.longLineHrs) + (e.lineLength ? ' (' + e.lineLength + ')' : ''), c: 'mission' });
-      if (e.tankedHrs > 0) tags.push({ t: 'Tanked ' + fmt(e.tankedHrs), c: 'mission' });
-      if (e.hooks) tags.push('Hooks ' + e.hooks);
-      if (e.drops) tags.push('Drops ' + e.drops);
-      if (e.mountain) tags.push('Mountain ' + fmt(e.mountainHrs));
-      if (e.externalLoad) tags.push('Ext Load ' + fmt(e.externalLoadHrs));
-      if (e.hoist) tags.push('Hoist');
-      if (e.fire) tags.push('Fire');
-      if (e.alaska) tags.push('Alaska');
-      if (e.combat) tags.push('Combat');
-      if (e.mtp) tags.push('MTP ' + fmt(e.mtp));
-      var st = entryStatus(e);
-      return '<div class="entry" data-id="' + esc(e.id) + '">' +
-        '<div><div class="d">' + esc(e.date) + ' · ' + esc(e.aircraftType || '—') + (e.tail ? ' · ' + esc(e.tail) : '') + (isFW(e) ? ' · Fixed Wing' : '') + '</div>' +
-        '<div class="meta">' + esc(e.route || '') + (e.remarks ? (e.route ? ' · ' : '') + esc(e.remarks) : '') + '</div></div>' +
-        '<div><div class="hrs">' + fmt(e.totalHrs) + '</div><div style="text-align:right"><span class="badge ' + st + '">' + statusLabel(st) + '</span></div></div>' +
-        (tags.length ? '<div class="tags">' + tags.map(function (t) { return typeof t === 'string' ? '<span class="tag">' + esc(t) + '</span>' : '<span class="tag ' + t.c + '">' + esc(t.t) + '</span>'; }).join('') + '</div>' : '') +
-        '</div>';
-    }).join('');
+    $('entryList').innerHTML = list.map(function (e) { return logbookCardHTML(e); }).join('');
   }
-  function openModal(id) {
-    var e = state.entries.find(function (x) { return x.id === id; });
-    if (!e) return;
-    state.modalId = id;
-    var rows = [
+
+  // ======================= v30: human-interface Logbook cards & Flight Detail =======================
+  // Pull "Fire: X" / "Dips/Drops: N (Site × n, ...)" back out of the auto-built sortie remarks.
+  function remarksField(remarks, label) {
+    var re = new RegExp('(?:^|\\|)\\s*' + label + '\\s*:\\s*([^|]*)', 'i');
+    var m = String(remarks || '').match(re);
+    return m ? m[1].trim() : '';
+  }
+  function entryFireName(e) {
+    var f = remarksField(e.remarks, 'Fire');
+    if (f) return f;
+    if (e.fire && e.route && /fire/i.test(e.route) && !/[\u2013\u2014-]/.test(e.route)) return e.route;
+    return '';
+  }
+  function entryDipSites(e) {
+    var d = remarksField(e.remarks, 'Dips\\/Drops');
+    var m = d.match(/\(([^)]*)\)/);
+    if (!m) return '';
+    return m[1].split(',').map(function (s) { return s.replace(/\s*[\u00d7x]\s*\d+\s*$/, '').trim(); }).filter(Boolean).join(', ');
+  }
+  function hobbsLogged(e) { return e.startHobbs !== '' && e.startHobbs !== undefined && e.endHobbs !== '' && e.endHobbs !== undefined; }
+  function timerLogged(e) { return !hobbsLogged(e) && /Flight Timer/i.test(e.remarks || ''); }
+  function hobbsRange(e) { return hobbsStr(e.startHobbs) + ' \u2192 ' + hobbsStr(e.endHobbs); }
+  function isBucket(e) { return (e.longLineHrs || 0) > 0 || (!!e.longLine && !(e.tankedHrs > 0)); }
+
+  // Active mission / rig pills — only attributes that actually apply (never "No" / "0.0").
+  function missionPills(e) {
+    var p = [];
+    function add(t, mission) { p.push({ t: t, c: mission ? 'mission' : '' }); }
+    if (e.fire) add('FIRE', true);
+    if (e.tankedHrs > 0) add('TANKED \u00b7 ' + fmt(e.tankedHrs), true);
+    if ((e.longLineHrs || 0) > 0 && (e.fire || e.drops > 0 || e.tankedHrs > 0)) add('BUCKET \u00b7 ' + fmt(e.longLineHrs) + (e.lineLength ? ' \u00b7 ' + e.lineLength : ''), true);
+    else if ((e.longLineHrs || 0) > 0) add('LONG LINE / VERT REF \u00b7 ' + fmt(e.longLineHrs) + (e.lineLength ? ' \u00b7 ' + e.lineLength : ''), true);
+    else if (e.longLine) add('LONG LINE / VERT REF' + (e.lineLength ? ' \u00b7 ' + e.lineLength : ''), true);
+    if (e.externalLoad || e.externalLoadHrs > 0) add('EXT LOAD' + (e.externalLoadHrs > 0 ? ' \u00b7 ' + fmt(e.externalLoadHrs) : ''), true);
+    if (e.overwater || e.overwaterHrs > 0) add('OVERWATER' + (e.overwaterHrs > 0 ? ' \u00b7 ' + fmt(e.overwaterHrs) : ''));
+    if (e.mountain || e.mountainHrs > 0) add('MOUNTAIN' + (e.mountainHrs > 0 ? ' \u00b7 ' + fmt(e.mountainHrs) : ''));
+    if (e.xc > 0) add('XC \u00b7 ' + fmt(e.xc));
+    if (e.night > 0) add('NIGHT \u00b7 ' + fmt(e.night));
+    if (e.nvg > 0) add('NVG \u00b7 ' + fmt(e.nvg));
+    if (e.actualInst > 0 || e.simInst > 0) add('INST \u00b7 ' + fmt((e.actualInst || 0) + (e.simInst || 0)));
+    if (e.mtp > 0) add('MTP \u00b7 ' + fmt(e.mtp));
+    if (e.hoist) add('HOIST');
+    if (e.combat) add('COMBAT' + (e.combatHrs > 0 ? ' \u00b7 ' + fmt(e.combatHrs) : ''));
+    if (e.alaska) add('ALASKA');
+    if (isFW(e)) add('FIXED WING');
+    return p;
+  }
+  function pillsHTML(pills) {
+    if (!pills.length) return '';
+    return '<div class="fdpills">' + pills.map(function (p) { return '<span class="fdpill' + (p.c ? ' ' + p.c : '') + '">' + esc(p.t) + '</span>'; }).join('') + '</div>';
+  }
+
+  function logbookCardHTML(e) {
+    var chips = [];
+    if (e.drops > 0) chips.push({ t: e.drops + (e.drops === 1 ? ' drop' : ' drops'), c: 'key' });
+    if (e.hooks > 0) chips.push({ t: e.hooks + (e.hooks === 1 ? ' hook' : ' hooks'), c: 'key' });
+    if (hobbsLogged(e)) chips.push({ t: 'Hobbs ' + hobbsRange(e), c: 'key' });
+    else if (timerLogged(e)) chips.push({ t: 'Timer', c: '' });
+    if (e.fire) chips.push({ t: 'Fire', c: 'mission' });
+    if (e.tankedHrs > 0) chips.push({ t: 'Tanked', c: 'mission' });
+    if ((e.longLineHrs || 0) > 0 || e.longLine) chips.push({ t: (e.fire || e.drops > 0 || e.tankedHrs > 0) ? 'Bucket' : 'Long Line / Vert Ref', c: 'mission' });
+    if (e.sic > 0) chips.push({ t: 'SIC ' + fmt(e.sic), c: '' });
+    var fire = entryFireName(e);
+    var sub = [];
+    if (fire) sub.push(fire);
+    if (e.route && e.route !== fire && sub.indexOf(e.route) < 0) sub.push(e.route);
+    var sites = entryDipSites(e);
+    if (sites && !/^unnamed dip site$/i.test(sites)) sub.push('Dip: ' + sites);
+    if (!sub.length && e.remarks && !/\|/.test(e.remarks)) sub.push(e.remarks);
+    var st = entryStatus(e);
+    return '<div class="entry lcard" data-id="' + esc(e.id) + '">' +
+      '<div class="lcmain">' +
+        '<div class="d">' + esc(e.date) + ' \u00b7 ' + esc(e.aircraftType || '\u2014') + (e.tail ? ' \u00b7 ' + esc(e.tail) : '') + (isFW(e) ? ' \u00b7 Fixed Wing' : '') + '</div>' +
+        (sub.length ? '<div class="meta lcsub">' + esc(sub.join(' \u00b7 ')) + '</div>' : '') +
+      '</div>' +
+      '<div class="lcright"><div class="hrs">' + fmt(e.totalHrs) + '<span class="hrsu">h</span></div>' +
+        (st !== 'synced' ? '<span class="badge ' + st + '">' + statusLabel(st) + '</span>' : '<span class="badge synced">Synced</span>') +
+      '</div>' +
+      (chips.length ? '<div class="tags lcchips">' + chips.map(function (c) { return '<span class="tag' + (c.c ? ' ' + c.c : '') + '">' + esc(c.t) + '</span>'; }).join('') + '</div>' : '') +
+      '</div>';
+  }
+
+  // Remarks typed by the auto sortie builder ("Dips/Drops: 10 (Unnamed dip site x 10) | Tanked | Fuel burn: 800 lbs/hr | Hobbs ...")
+  // only repeat numbers already shown in the tiles and pills, so the detail screen skips them; hand-written remarks still show.
+  function remarksAreAutoSummary(e) {
+    var r = String(e.remarks || '').trim();
+    if (!r) return false;
+    var parts = r.split('|').map(function (x) { return x.trim(); }).filter(Boolean);
+    return parts.length > 0 && parts.every(function (x) {
+      return /^(Fire:|Dips\/Drops:|Hooks:|Fuel burn:|Altitude:|Hobbs \d|Flight Timer )/.test(x) || /^(Tanked|Long Line \/ Bucket|Long Line\/Bucket|Bucket|Tanked \+ Long Line \/ Bucket|Tanked \+ Bucket)$/i.test(x);
+    });
+  }
+  function auditRows(e) {
+    return [
       ['Date', e.date], ['Aircraft', e.aircraftType], ['Category', e.category || 'Rotorcraft'], ['Tail / Reg', e.tail], ['Route', e.route],
       ['Total Hrs', fmt(e.totalHrs)], ['PIC', fmt(e.pic)], ['SIC', fmt(e.sic)], ['Cross-Country', fmt(e.xc)],
       ['Night (Unaided)', fmt(e.night)], ['NVG', fmt(e.nvg)], ['Actual Inst', fmt(e.actualInst)], ['Sim Inst', fmt(e.simInst)],
       ['MTP', fmt(e.mtp)], ['Day / Night Ldg', e.dayLdg + ' / ' + e.nightLdg],
-      ['Overwater', e.overwater ? 'Yes · ' + fmt(e.overwaterHrs) : 'No'],
-      ['Long Line / Vert Ref', e.longLine ? 'Yes · ' + fmt(e.longLineHrs) + (e.lineLength ? ' · ' + e.lineLength : '') : 'No'],
-      ['Mountain / High-DA', e.mountain ? 'Yes · ' + fmt(e.mountainHrs) : 'No'],
-      ['External Load', e.externalLoad ? 'Yes · ' + fmt(e.externalLoadHrs) : 'No'],
+      ['Overwater', e.overwater ? 'Yes \u00b7 ' + fmt(e.overwaterHrs) : 'No'],
+      ['Long Line / Vert Ref', e.longLine ? 'Yes \u00b7 ' + fmt(e.longLineHrs) + (e.lineLength ? ' \u00b7 ' + e.lineLength : '') : 'No'],
+      ['Mountain / High-DA', e.mountain ? 'Yes \u00b7 ' + fmt(e.mountainHrs) : 'No'],
+      ['External Load', e.externalLoad ? 'Yes \u00b7 ' + fmt(e.externalLoadHrs) : 'No'],
       ['Long Line / Bucket', fmt(e.longLineHrs || 0)], ['Tanked', fmt(e.tankedHrs || 0)], ['Total Hooks', String(e.hooks || 0)], ['Drops', String(e.drops || 0)],
-      ['Start Hobbs', e.startHobbs === '' ? '—' : hobbsStr(e.startHobbs)], ['End Hobbs', e.endHobbs === '' ? '—' : hobbsStr(e.endHobbs)],
-      ['Altitude', e.altitudeFt ? e.altitudeFt.toLocaleString() + ' ft' : '—'], ['Fuel Burn', e.fuelBurnRate ? e.fuelBurnRate.toLocaleString() + ' lbs/hr' : '—'],
+      ['Start Hobbs', e.startHobbs === '' ? '\u2014' : hobbsStr(e.startHobbs)], ['End Hobbs', e.endHobbs === '' ? '\u2014' : hobbsStr(e.endHobbs)],
+      ['Altitude', e.altitudeFt ? e.altitudeFt.toLocaleString() + ' ft' : '\u2014'], ['Fuel Burn', e.fuelBurnRate ? e.fuelBurnRate.toLocaleString() + ' lbs/hr' : '\u2014'],
       ['Hoist', e.hoist ? 'Yes' : 'No'], ['Fire / Suppression', e.fire ? 'Yes' : 'No'],
       ['Alaska', e.alaska ? 'Yes' : 'No'], ['Combat', e.combat ? 'Yes' : 'No'],
-      ['Sync', statusLabel(entryStatus(e)) + (e.syncedAt ? ' · ' + e.syncedAt : '')], ['Entry ID', e.id]
+      ['Remarks', e.remarks || '\u2014'],
+      ['Sync', statusLabel(entryStatus(e)) + (e.syncedAt ? ' \u00b7 ' + e.syncedAt : '')], ['Entry ID', e.id]
     ];
-    $('entryDetail').innerHTML = '<h3 style="margin-top:0">' + esc(e.date) + ' · ' + esc(e.aircraftType) + '</h3><div class="detailgrid">' +
-      rows.map(function (r) { return '<div><span>' + esc(r[0]) + '</span>' + esc(r[1] || '—') + '</div>'; }).join('') +
-      '</div>' + (e.remarks ? '<p><b>Remarks:</b> ' + esc(e.remarks) + '</p>' : '');
+  }
+
+  function openModal(id) {
+    var e = state.entries.find(function (x) { return x.id === id; });
+    if (!e) return;
+    state.modalId = id;
+    var title = [e.date, e.aircraftType || '\u2014', e.tail].filter(Boolean).join(' \u00b7 ');
+
+    // Hero KPIs
+    var picLine = [];
+    if (e.pic > 0) picLine.push('PIC ' + fmt(e.pic));
+    if (e.sic > 0) picLine.push('SIC ' + fmt(e.sic));
+    if (!picLine.length && !isFW(e)) picLine.push('PIC 0.0');
+    var tiles = '<div class="fdtile fdprimary"><div class="fdl">Flight Time</div><div class="fdv">' + fmt(e.totalHrs) + '<span class="fdu">hrs</span></div>' +
+      (picLine.length ? '<div class="fds">' + esc(picLine.join(' \u00b7 ')) + '</div>' : '') + '</div>';
+    var nTiles = 1;
+    if (e.drops > 0 || e.hooks > 0) {
+      nTiles++;
+      var main, sub = '';
+      if (e.drops > 0) { main = String(e.drops); sub = e.drops === 1 ? 'Drop' : 'Drops'; }
+      else if (e.hooks > 0) { main = String(e.hooks); sub = e.hooks === 1 ? 'Hook' : 'Hooks'; }
+      else { main = '\u2014'; sub = 'Drops'; }
+      if (e.drops > 0 && e.hooks > 0) sub = 'Drops \u00b7 ' + e.hooks + (e.hooks === 1 ? ' Hook' : ' Hooks');
+      tiles += '<div class="fdtile fddrops"><div class="fdl">Dips / Drops</div><div class="fdv">' + esc(main) + '</div><div class="fds">' + esc(sub) + '</div></div>';
+    }
+    if (hobbsLogged(e)) {
+      nTiles++;
+      tiles += '<div class="fdtile fdhobbs"><div class="fdl">Hobbs</div><div class="fdv fdhv"><span>' + esc(hobbsStr(e.startHobbs)) + '</span><span class="fdarrow">\u2192</span><span>' + esc(hobbsStr(e.endHobbs)) + '</span></div>' +
+        '<div class="fds">' + esc(fmt(Math.round((e.endHobbs - e.startHobbs) * 10) / 10) + ' hrs on Hobbs') + '</div></div>';
+    } else if (timerLogged(e)) {
+      nTiles++;
+      tiles += '<div class="fdtile fdhobbs"><div class="fdl">Hobbs</div><div class="fdv fdtxt">Timer</div><div class="fds">Hobbs not logged</div></div>';
+    } else if (e.startHobbs !== '' && e.startHobbs !== undefined) {
+      nTiles++;
+      tiles += '<div class="fdtile fdhobbs"><div class="fdl">Start Hobbs</div><div class="fdv">' + esc(hobbsStr(e.startHobbs)) + '</div></div>';
+    }
+
+    // Pertinent sortie / USFS details — only populated rows
+    var rows = [];
+    var fire = entryFireName(e);
+    if (fire) rows.push(['Fire', fire]);
+    if (e.route && e.route !== fire) rows.push([fire ? 'Route' : (e.fire ? 'Fire / Route' : 'Route'), e.route]);
+    var sites = entryDipSites(e);
+    if (sites && !/^unnamed dip site$/i.test(sites)) rows.push(['Dip Site', sites]);
+    if (e.fuelBurnRate) rows.push(['Fuel Burn', e.fuelBurnRate.toLocaleString() + ' lbs/hr']);
+    if (e.altitudeFt) rows.push(['Altitude', e.altitudeFt.toLocaleString() + ' ft']);
+    if (e.dayLdg > 0 || e.nightLdg > 0) rows.push(['Landings', [e.dayLdg > 0 ? e.dayLdg + ' Day' : '', e.nightLdg > 0 ? e.nightLdg + ' Night' : ''].filter(Boolean).join(' \u00b7 ')]);
+    if (e.remarks && !remarksAreAutoSummary(e)) rows.push(['Remarks', e.remarks, 'wide']);
+    var st = entryStatus(e);
+    var details = '<div class="fdcard">' + rows.map(function (r) {
+      return '<div class="fdrow' + (r[2] === 'wide' ? ' wide' : '') + '"><span class="fdk">' + esc(r[0]) + '</span><span class="fdval">' + esc(r[1]) + '</span></div>';
+    }).join('') +
+      '<div class="fdrow fdsync"><span class="fdk">Sync</span><span class="badge ' + st + '">' + esc(statusLabel(st)) + '</span></div></div>';
+
+    var pills = pillsHTML(missionPills(e));
+    var audit = '<details class="fdaudit"><summary>All Logged Fields (Audit)</summary><div class="detailgrid">' +
+      auditRows(e).map(function (r) { return '<div><span>' + esc(r[0]) + '</span>' + esc(r[1] || '\u2014') + '</div>'; }).join('') + '</div></details>';
+
+    $('entryDetail').innerHTML =
+      '<div class="fdhead"><h3 id="fdTitle">' + esc(title) + (isFW(e) ? ' \u00b7 Fixed Wing' : '') + '</h3>' +
+        '<button type="button" class="fdclose" id="fdCloseX" aria-label="Close flight detail">\u2715</button></div>' +
+      '<div class="fdkpis n' + nTiles + '">' + tiles + '</div>' +
+      pills + details + audit;
+    $('entryModal').setAttribute('aria-labelledby', 'fdTitle');
     $('entryModal').classList.remove('hidden');
+    var mc = $('entryModal').querySelector('.modalcard'); if (mc) mc.scrollTop = 0;
   }
   function closeModal() { $('entryModal').classList.add('hidden'); state.modalId = null; }
   function deleteEntry(id) {
@@ -2047,6 +2174,8 @@
       var hs = $('opsHobbsStart');
       hs.value = v === '' ? '' : hobbsStr(hobbsVal(v));
       hs.dispatchEvent(new Event('input')); hs.dispatchEvent(new Event('change'));
+      // v30: entering Starting Hobbs confirms that checklist item (same as Ending Hobbs), so Pre-Flight reaches 7/7 and collapses.
+      if (hs.value !== '' && typeof checkItem === 'function') checkItem('startHobbs');
     } else if (field === 'hobbsEnd') {
       var he = $('opsHobbsEnd');
       he.value = v === '' ? '' : hobbsStr(hobbsVal(v));
@@ -3102,6 +3231,7 @@
       var card = ev.target.closest('.entry'); if (card) openModal(card.dataset.id);
     });
     $('closeModalBtn').addEventListener('click', closeModal);
+    $('entryModal').addEventListener('click', function (ev) { if (ev.target.closest && ev.target.closest('#fdCloseX')) closeModal(); }); // v30 top-right ✕
     $('entryModal').addEventListener('click', function (ev) { if (ev.target === this) closeModal(); });
     $('editEntryBtn').addEventListener('click', function () {
       var e = state.entries.find(function (x) { return x.id === state.modalId; });

@@ -833,3 +833,75 @@ body:not(.dark) #gpsInput::placeholder{color:#475569}
 body:not(.dark) .gpscoord::placeholder{color:#475569}
 body:not(.dark) .gpsstatus{color:#000000}
 body:not(.dark) .gpsstatus.bad{color:#b91c1c}
+
+/* ======================= v30: human-interface Logbook cards & Flight Detail ======================= */
+.lcard{align-items:start;padding:12px 14px;touch-action:manipulation}
+.lcard .lcmain{min-width:0}
+.lcard .d{font-size:1.02rem;line-height:1.25;overflow-wrap:anywhere}
+.lcard .lcsub{margin-top:2px;font-size:.9rem;line-height:1.3;overflow-wrap:anywhere}
+.lcard .lcright{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.lcard .hrs{font-size:1.7rem;line-height:1;font-weight:900;letter-spacing:-.01em}
+.lcard .hrs .hrsu{font-size:.85rem;font-weight:800;margin-left:2px;opacity:.85}
+.lcard .badge{font-size:.66rem;padding:2px 7px}
+.lcard .lcchips{gap:6px;margin-top:6px}
+.lcard .tag{font-size:.8rem;padding:3px 9px}
+.tag.key{background:#fff1ea;color:#9a3412;border:2px solid #ff5a1f}
+body.dark .tag.key{background:#1a0f08;color:#ffd2bf;border:2px solid #ff7a45}
+body:not(.dark) .tag.mission{background:#fff1ea;color:#9a3412;border:2px solid #c2410c}
+
+#entryModal .modalcard{padding:0 16px 0;max-width:560px;border:2px solid var(--line)}
+#entryModal .btnrow.modalactions{position:sticky;bottom:0;margin:12px -16px 0;padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:var(--card);border-top:2px solid var(--line);flex-wrap:nowrap;z-index:2}
+#entryModal .modalactions .btn{flex:1 1 0;min-height:52px;font-size:1.02rem}
+.fdhead{position:sticky;top:0;display:flex;align-items:center;gap:10px;margin:0 -16px 12px;padding:12px 12px 10px 16px;background:var(--card);border-bottom:3px solid #ff5a1f;z-index:2}
+.fdhead h3{margin:0;flex:1;min-width:0;font-size:1.22rem;font-weight:900;line-height:1.2;overflow-wrap:anywhere}
+.fdclose{flex:none;width:48px;height:48px;border-radius:12px;border:2px solid var(--line);background:var(--input);color:var(--text);font-size:1.4rem;font-weight:900;line-height:1;display:inline-flex;align-items:center;justify-content:center;touch-action:manipulation}
+body.dark .fdclose{background:#060c18;border-color:#8fa3bf;color:#fff}
+.fdkpis{display:grid;gap:8px;margin-bottom:10px}
+.fdkpis.n1{grid-template-columns:1fr}
+.fdkpis.n2{grid-template-columns:1fr 1fr}
+.fdkpis.n3{grid-template-columns:1fr 1fr}
+.fdkpis.n3 .fdhobbs{grid-column:1 / -1}
+.fdtile{border:2px solid var(--line);border-radius:14px;padding:8px 10px 9px;background:var(--bg);min-width:0;text-align:center}
+body.dark .fdtile{background:#060c18;border-color:#8fa3bf}
+.fdtile.fdprimary{border-color:#ff5a1f;border-width:3px}
+.fdl{font-size:.74rem;font-weight:900;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.fdv{font-size:2.3rem;font-weight:900;line-height:1.05;margin-top:2px;color:var(--text)}
+body.dark .fdv{color:#ff7a45}
+body:not(.dark) .fdv{color:#000}
+.fdv .fdu{font-size:.95rem;font-weight:800;margin-left:4px}
+.fds{font-size:.86rem;font-weight:800;margin-top:2px;color:var(--muted)}
+.fdv.fdhv{display:flex;justify-content:center;align-items:baseline;gap:10px;font-size:1.9rem;flex-wrap:wrap}
+.fdarrow{color:#ff5a1f;font-weight:900}
+.fdv.fdtxt{font-size:1.8rem}
+.fdpills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.fdpill{font-size:.84rem;font-weight:900;letter-spacing:.02em;padding:4px 10px;border-radius:999px;background:#e8eef6;color:#0A2540;border:2px solid #0A2540}
+body.dark .fdpill{background:#060c18;color:#e2e8f0;border-color:#8fa3bf}
+.fdpill.mission{background:#fff1ea;color:#9a3412;border-color:#c2410c}
+body.dark .fdpill.mission{background:#3a1505;color:#ffb08a;border-color:#ff5a1f}
+.fdcard{border:2px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:10px}
+.fdrow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 12px;border-top:1px solid var(--line)}
+.fdrow:first-child{border-top:none}
+.fdk{flex:none;font-size:.8rem;font-weight:900;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.fdval{font-size:1.08rem;font-weight:800;text-align:right;overflow-wrap:anywhere;min-width:0}
+.fdrow.wide{flex-direction:column;align-items:stretch;gap:2px}
+.fdrow.wide .fdval{text-align:left;font-size:.98rem;font-weight:700;line-height:1.35}
+.fdrow.fdsync{align-items:center;padding:7px 12px}
+.fdaudit{border:2px dashed var(--line);border-radius:12px;padding:4px 12px;margin-bottom:4px}
+.fdaudit>summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center;font-weight:800;color:var(--muted)}
+.fdaudit>summary::-webkit-details-marker{display:none}
+.fdaudit>summary::after{content:' \25BE';margin-left:6px}
+.fdaudit[open]>summary::after{content:' \25B4'}
+.fdaudit .detailgrid{padding:6px 0 10px;font-size:.9rem}
+@media (min-width:520px){.fdkpis.n3{grid-template-columns:1fr 1fr 1.35fr}.fdkpis.n3 .fdhobbs{grid-column:auto}}
+@media (max-width:360px){.fdv{font-size:2rem}.fdv.fdhv{font-size:1.6rem;gap:6px}.fdhead h3{font-size:1.08rem}}
+
+
+/* v30 ergonomics: actionable toast was squeezed into the right half of the screen (left:50% shrink-to-fit) */
+.toast.actionable{width:max-content;max-width:94vw;flex-wrap:wrap;justify-content:center}
+.toast.actionable #toastMsg{flex:1 1 auto;min-width:0;text-align:center}
+/* v30 ergonomics: dip-site +/GPS/Manage buttons spread edge to edge; group them together */
+.savedpick.dip{grid-template-columns:62px 76px auto;justify-content:start}
+.savedpick.dip .pickmanage{justify-self:start;min-width:96px}
+
+/* v30 sunlight: Local badge was dark text on a black (--line) pill */
+body:not(.dark) .badge.local{background:#e2e8f0;color:#0f172a;border:1px solid #000}
