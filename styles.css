@@ -782,3 +782,54 @@ html,body{overscroll-behavior-y:none}
 .ftactions3{grid-template-columns:1fr 1fr 1fr}
 .ftactions3 .fteditto{min-height:52px!important;border-radius:14px!important;font-size:.95rem!important}
 @media (max-width:360px){.ftstartmain{font-size:1.75rem}.ftactions3{grid-template-columns:1fr 1fr}.ftactions3 .ftnew{grid-column:1 / -1}}
+
+
+/* ---- v29: GPS Converter editing overhaul (Lat/Lon fields, active highlight, Backspace / Clear Field / Clear All) ---- */
+.gpslatlon{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.gpsfield{display:flex;flex-direction:column;gap:4px;min-width:0;padding:6px;border-radius:16px;border:2px solid transparent}
+.gpsfieldhead{display:flex;justify-content:space-between;align-items:center;gap:4px;min-height:22px}
+.gpsfieldlbl{font-size:.86rem;font-weight:900;color:#ffffff;letter-spacing:.06em}
+body:not(.dark) .gpsfieldlbl{color:#000000}
+.gpsactivetag{display:none;font-size:.66rem;font-weight:900;color:#000000;background:#ffd400;border-radius:999px;padding:2px 7px;white-space:nowrap}
+.gpsfield-active .gpsactivetag{display:inline-block}
+.gpsfield-active{border-color:#ffd400;background:rgba(255,212,0,.10)}
+.gpscoord{width:100%;min-height:70px;font-size:1.7rem;font-weight:900;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#000000;color:#ffffff;border:3px solid #8fa3bf;border-radius:14px;padding:8px 4px;caret-color:#ffd400}
+#gpsInput{caret-color:#ffd400}
+.gpsfreehead{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.gpsfreefield{display:block;padding:6px;border-radius:16px;border:2px solid transparent}
+.gpsfreefield.gpsfield-active{border-color:#ffd400;background:rgba(255,212,0,.10)}
+#view-gps input.gps-active,#view-gps textarea.gps-active{border:4px solid #ffd400!important;box-shadow:0 0 0 3px #ff5a1f,0 0 14px rgba(255,212,0,.55)}
+body:not(.dark) .gpscoord{background:#ffffff;color:#000000;border-color:#000000}
+body:not(.dark) #view-gps input.gps-active,body:not(.dark) #view-gps textarea.gps-active{background:#fffbe6!important;color:#000000!important}
+.gpseditbar{margin-top:4px;padding-top:8px;border-top:2px dashed #5B7A9D}
+.gpsactivebar{font-size:.95rem;font-weight:800;color:#ffffff;margin:0 0 8px;padding:8px 10px;border-radius:12px;background:#000000;border:2px solid #ffd400}
+.gpsactivebar strong{color:#ffd400;font-size:1.05rem;letter-spacing:.04em}
+.gpsactivebar span{color:#cbd5e1;font-weight:700;font-size:.82rem}
+body:not(.dark) .gpsactivebar{background:#000000;color:#ffffff}
+.gpseditrow{display:grid;grid-template-columns:1.5fr 1fr;gap:8px;margin-bottom:10px}
+.gpseditbtn{min-height:64px;border-radius:14px;border:3px solid #ffffff;font-weight:900;font-size:1.15rem;color:#ffffff;touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;padding:4px 6px}
+.gpsbackbtn{background:#7f1d1d;font-size:1.35rem}
+.gpsbackbtn:active{background:#dc2626}
+.gpsclearfieldbtn{background:#3b2a05;border-color:#facc15;color:#fef08a}
+.gpsclearfieldbtn:active{background:#a16207;color:#ffffff}
+.gpsnextbtn{background:#0b3a66}
+.gpsnextbtn:active{background:#ff5a1f}
+.gpsclearallbtn{background:#1f2937}
+.gpsclearallbtn:active{background:#ff5a1f}
+.gpskey.dot{font-size:2.2rem;background:#1e3a5f}
+.gpskey{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#gpsPad .gpskey.back{display:none}
+@media (max-width:360px){.gpscoord{font-size:1.4rem}.gpseditbtn{font-size:1rem}.gpsbackbtn{font-size:1.15rem}.gpsactivetag{font-size:.6rem;padding:2px 5px}}
+@media (min-width:760px){.gpscoord{font-size:2rem;min-height:80px}.gpskey{height:74px}.gpseditbtn{min-height:70px;font-size:1.3rem}}
+/* v29 sunlight: labels that were near-white on the white card */
+body:not(.dark) .gpsdigitshint{color:#000000}
+body:not(.dark) .gpsdigitshint strong{color:#9a3412}
+body:not(.dark) .gpshemlbl{color:#000000}
+body:not(.dark) .gpshemnote strong{color:#9a3412}
+body:not(.dark) .gpsgrid label{color:#000000}
+body:not(.dark) .gpsfreehead{color:#000000}
+body:not(.dark) #gpsInput{background:#ffffff;color:#000000;border-color:#000000}
+body:not(.dark) #gpsInput::placeholder{color:#475569}
+body:not(.dark) .gpscoord::placeholder{color:#475569}
+body:not(.dark) .gpsstatus{color:#000000}
+body:not(.dark) .gpsstatus.bad{color:#b91c1c}

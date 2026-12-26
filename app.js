@@ -3261,7 +3261,7 @@
 
   // ======================= GPS Coordinate Converter (v17, 100% offline) =======================
   var GPS_RECENT_LS = 'hlog.gpsRecent.v1';
-  var gps = { mode: 'auto', defLat: 'N', defLon: 'W', kbd: false, result: null, interps: [], pick: 0, rowLat: {}, rowLon: {} };
+  var gps = { mode: 'auto', defLat: 'N', defLon: 'W', kbd: false, active: 'gpsLat', source: 'split', sel: {}, result: null, interps: [], pick: 0, rowLat: {}, rowLon: {} };
   function gpsRecent() { var r = load(GPS_RECENT_LS, []); return Array.isArray(r) ? r : []; }
   function gpsRemember(lat, lon, input) {
     var r = gpsRecent().filter(function (x) { return Math.abs(x.lat - lat) > 1e-7 || Math.abs(x.lon - lon) > 1e-7; });
@@ -3328,7 +3328,12 @@
       return v('ddLat') + ' ' + $('ddLatH').textContent + ' / ' + v('ddLon') + ' ' + $('ddLonH').textContent;
     }
     if (gps.mode === 'grid') return v('gpsGridInput');
-    return ($('gpsInput').value || '').trim();
+    // v29: Auto mode has separate Latitude / Longitude fields plus the freeform paste box.
+    var free = ($('gpsInput').value || '').trim();
+    var la = v('gpsLat'), lo = v('gpsLon');
+    if (gps.source === 'free' && free) return free;
+    if (la || lo) return (la + ' ' + lo).trim();
+    return free;
   }
   var gpsLastInput = '';
   function gpsConvertNow(remember) {
@@ -3336,7 +3341,7 @@
     var str = gpsStructuredString();
     gps.interps = []; gps.pick = 0;
     if (!str) { gpsHide(); renderGpsChips(); gpsSetStatus('Enter a coordinate in any format.', false); return; }
-    var mode = gps.mode === 'grid' ? 'grid' : gps.mode;
+    var mode = gps.mode === 'grid' ? 'utmmgrs' : gps.mode; // v29: parser expects the UTM/MGRS mode name
     var r = window.GpsConvert.parse(str, { mode: mode, defLat: gps.defLat, defLon: gps.defLon });
     if (!r.ok) { gpsHide(); renderGpsChips(); gpsSetStatus(r.error, true); return; }
     if (r.interps && r.interps.length > 1) {
@@ -3381,24 +3386,163 @@
     $('gpsPaneDdm').classList.toggle('hidden', m !== 'ddm');
     $('gpsPaneDd').classList.toggle('hidden', m !== 'dd');
     $('gpsPaneGrid').classList.toggle('hidden', m !== 'grid');
+    gps.active = gpsModeFields()[0];
     gpsConvertNow(false);
+    gpsRenderActive();
+  }
+  var GPS_FIELD_IDS = ['gpsLat', 'gpsLon', 'gpsInput', 'gpsGridInput', 'dmsLatD', 'dmsLatM', 'dmsLatS', 'dmsLonD', 'dmsLonM', 'dmsLonS', 'ddmLatD', 'ddmLatM', 'ddmLonD', 'ddmLonM', 'ddLat', 'ddLon'];
+  var GPS_FIELD_NAMES = {
+    gpsLat: 'LATITUDE', gpsLon: 'LONGITUDE', gpsInput: 'PASTE / FREEFORM BOX', gpsGridInput: 'UTM / MGRS',
+    dmsLatD: 'LAT DEG', dmsLatM: 'LAT MIN', dmsLatS: 'LAT SEC', dmsLonD: 'LON DEG', dmsLonM: 'LON MIN', dmsLonS: 'LON SEC',
+    ddmLatD: 'LAT DEG', ddmLatM: 'LAT DECIMAL MIN', ddmLonD: 'LON DEG', ddmLonM: 'LON DECIMAL MIN', ddLat: 'LATITUDE (DD)', ddLon: 'LONGITUDE (DD)'
+  };
+  var GPS_MODE_FIELDS = {
+    auto: ['gpsLat', 'gpsLon', 'gpsInput'],
+    dms: ['dmsLatD', 'dmsLatM', 'dmsLatS', 'dmsLonD', 'dmsLonM', 'dmsLonS'],
+    ddm: ['ddmLatD', 'ddmLatM', 'ddmLonD', 'ddmLonM'],
+    dd: ['ddLat', 'ddLon'],
+    grid: ['gpsGridInput']
+  };
+  function gpsModeFields() { return GPS_MODE_FIELDS[gps.mode] || GPS_MODE_FIELDS.auto; }
+  function gpsActiveEl() {
+    if (gpsModeFields().indexOf(gps.active) < 0) gps.active = gpsModeFields()[0];
+    return $(gps.active);
+  }
+  function gpsSel(el) {
+    var len = el.value.length;
+    var st = null, en = null;
+    try { st = el.selectionStart; en = el.selectionEnd; } catch (e) {}
+    if (st == null || en == null || document.activeElement !== el) {
+      var saved = gps.sel[el.id];
+      if (saved) { st = Math.min(saved[0], len); en = Math.min(saved[1], len); } else { st = en = len; }
+    }
+    return [st, en];
+  }
+  function gpsRememberSel(el) {
+    try { if (el.selectionStart != null) gps.sel[el.id] = [el.selectionStart, el.selectionEnd]; } catch (e) {}
+  }
+  function gpsSetSel(el, pos) {
+    gps.sel[el.id] = [pos, pos];
+    if (document.activeElement === el || gps.kbd) { try { el.setSelectionRange(pos, pos); } catch (e) {} }
+  }
+  function gpsRenderActive() {
+    var el = gpsActiveEl();
+    Array.prototype.forEach.call(document.querySelectorAll('#view-gps input, #view-gps textarea'), function (x) {
+      x.classList.toggle('gps-active', x === el);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-gpsfield]'), function (w) {
+      w.classList.toggle('gpsfield-active', w.dataset.gpsfield === el.id);
+    });
+    if ($('gpsActiveName')) $('gpsActiveName').textContent = GPS_FIELD_NAMES[el.id] || 'FIELD';
+    var nb = $('gpsNextBtn');
+    if (nb) {
+      var fields = gpsModeFields();
+      var i = fields.indexOf(el.id);
+      if (gps.mode === 'auto') {
+        nb.classList.remove('hidden');
+        nb.innerHTML = el.id === 'gpsLat' ? 'Lat &rarr; Lon &#9654;' : (el.id === 'gpsLon' ? '&#9664; Lon &rarr; Lat' : 'Go to Latitude');
+      } else if (fields.length > 1) {
+        nb.classList.remove('hidden');
+        nb.innerHTML = i < fields.length - 1 ? 'Next Field &#9654;' : '&#9664; First Field';
+      } else nb.classList.add('hidden');
+    }
+    var sk = $('gpsSpaceKey');
+    if (sk) sk.textContent = (gps.mode === 'auto' && el.id === 'gpsLat') ? 'SPACE = LON' : 'SPACE';
+  }
+  function gpsSetActive(id, focus) {
+    if (GPS_FIELD_IDS.indexOf(id) < 0) return;
+    gps.active = id;
+    var el = $(id);
+    if (focus !== false && el && document.activeElement !== el) {
+      try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (_) {} }
+      var saved = gps.sel[id];
+      var pos = saved ? Math.min(saved[0], el.value.length) : el.value.length;
+      try { el.setSelectionRange(saved ? Math.min(saved[0], el.value.length) : pos, saved ? Math.min(saved[1], el.value.length) : pos); } catch (e) {}
+    }
+    gpsRenderActive();
+  }
+  function gpsNextField() {
+    var fields = gpsModeFields();
+    var el = gpsActiveEl();
+    var i = fields.indexOf(el.id);
+    var next;
+    if (gps.mode === 'auto') next = el.id === 'gpsLat' ? 'gpsLon' : 'gpsLat';
+    else next = i < fields.length - 1 ? fields[i + 1] : fields[0];
+    gps.sel[next] = [$(next).value.length, $(next).value.length];
+    gpsSetActive(next, true);
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+  }
+  function gpsFieldEdited(el) {
+    if (gps.mode !== 'auto') return;
+    if (el.id === 'gpsLat' || el.id === 'gpsLon') {
+      gps.source = 'split';
+      if ($('gpsInput').value) $('gpsInput').value = '';
+    } else if (el.id === 'gpsInput') {
+      gps.source = 'free';
+      if ($('gpsInput').value) { $('gpsLat').value = ''; $('gpsLon').value = ''; }
+    }
   }
   function gpsClear() {
-    ['gpsInput', 'gpsGridInput', 'gpsDipLabel', 'dmsLatD', 'dmsLatM', 'dmsLatS', 'dmsLonD', 'dmsLonM', 'dmsLonS', 'ddmLatD', 'ddmLatM', 'ddmLonD', 'ddmLonM', 'ddLat', 'ddLon'].forEach(function (id) { if ($(id)) $(id).value = ''; });
+    ['gpsInput', 'gpsLat', 'gpsLon', 'gpsGridInput', 'gpsDipLabel', 'dmsLatD', 'dmsLatM', 'dmsLatS', 'dmsLonD', 'dmsLonM', 'dmsLonS', 'ddmLatD', 'ddmLatM', 'ddmLonD', 'ddmLonM', 'ddLat', 'ddLon'].forEach(function (id) { if ($(id)) $(id).value = ''; });
+    gps.sel = {};
+    gps.source = 'split';
     $('gpsSaveMsg').textContent = '';
     gps.interps = []; gpsHide(); renderGpsChips();
     gpsSetStatus('Enter a coordinate in any format.', false);
-    if (gps.mode === 'auto' && gps.kbd) { try { $('gpsInput').focus(); } catch (e) {} }
+    gpsSetActive(gpsModeFields()[0], true);
   }
-  function gpsKey(k) {
-    var ta = $('gpsInput');
-    var v = ta.value;
-    if (k === 'back') v = v.replace(/\s+$/, '').slice(0, -1);
-    else if (k === 'space') { if (v && !/\s$/.test(v)) v += ' '; }
-    else v += k;
-    ta.value = v;
+  function gpsClearField() {
+    var el = gpsActiveEl();
+    el.value = '';
+    gps.sel[el.id] = [0, 0];
+    gpsFieldEdited(el);
+    gpsConvertNow(false);
+    gpsSetActive(el.id, true);
+    gpsSetSel(el, 0);
+    if (navigator.vibrate) { try { navigator.vibrate(20); } catch (e) {} }
+  }
+  function gpsInsert(text) {
+    var el = gpsActiveEl();
+    var sel = gpsSel(el);
+    el.value = el.value.slice(0, sel[0]) + text + el.value.slice(sel[1]);
+    var pos = sel[0] + text.length;
+    gpsFieldEdited(el);
+    gpsSetActive(el.id, true);
+    gpsSetSel(el, pos);
     gpsConvertNow(false);
     gpsScheduleRemember();
+    gpsRenderActive();
+  }
+  function gpsBackspace() {
+    var el = gpsActiveEl();
+    var sel = gpsSel(el);
+    if (sel[0] !== sel[1]) {
+      el.value = el.value.slice(0, sel[0]) + el.value.slice(sel[1]);
+      gpsSetSel(el, sel[0]);
+    } else if (sel[0] > 0) {
+      // Delete exactly one character before the cursor (surrogate-safe).
+      var before = el.value.slice(0, sel[0]);
+      var cut = before.length - 1;
+      if (cut > 0 && /[\uDC00-\uDFFF]/.test(before.charAt(cut)) ) cut--;
+      el.value = before.slice(0, cut) + el.value.slice(sel[0]);
+      gpsSetSel(el, cut);
+    } else {
+      return; // Cursor at the very start: nothing to delete (never jumps into the other field).
+    }
+    gpsFieldEdited(el);
+    gpsConvertNow(false);
+    gpsScheduleRemember();
+  }
+  function gpsKey(k) {
+    var el = gpsActiveEl();
+    if (k === 'back') gpsBackspace();
+    else if (k === 'space') {
+      if (gps.mode === 'auto' && el.id === 'gpsLat') gpsNextField();
+      else if (gps.mode !== 'auto' && gps.mode !== 'grid' && el.id !== 'gpsInput') gpsNextField();
+      else { var v = el.value, sel = gpsSel(el); if (!(sel[0] === sel[1] && sel[0] > 0 && /\s/.test(v.charAt(sel[0] - 1)))) gpsInsert(' '); }
+    }
+    else if (k === 'dot') gpsInsert('.');
+    else gpsInsert(k);
     if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
   }
   // v18: with the Copy buttons gone, keypad entries are added to Recent Coordinates once typing pauses.
@@ -3407,13 +3551,53 @@
     clearTimeout(gpsRememberTimer);
     gpsRememberTimer = setTimeout(function () { if (gps.result && gpsLastInput) gpsRemember(gps.result.lat, gps.result.lon, gpsLastInput); }, 2500);
   }
+  function gpsApplyInputMode() {
+    // v29: fields are never readonly, so native Backspace/Delete, selection and paste always work.
+    // inputmode="none" keeps the phone keyboard from covering the big cockpit keypad until asked for.
+    GPS_FIELD_IDS.forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.removeAttribute('readonly');
+      if (gps.kbd) el.removeAttribute('inputmode');
+      else el.setAttribute('inputmode', 'none');
+    });
+  }
   function gpsSetKeyboard(on) {
     gps.kbd = on;
-    var ta = $('gpsInput');
-    $('gpsPad').classList.toggle('hidden', on);
-    $('gpsKbdBtn').textContent = on ? '\u2328 Digits keypad (0\u20139 + SPACE)' : '\u2328 Keyboard (decimals, symbols, UTM / MGRS letters)';
-    if (on) { ta.removeAttribute('readonly'); ta.removeAttribute('inputmode'); try { ta.focus(); } catch (e) {} }
-    else { ta.setAttribute('readonly', 'readonly'); ta.setAttribute('inputmode', 'none'); ta.blur(); }
+    gpsApplyInputMode();
+    $('gpsKbdBtn').textContent = on ? '\u2328 Hide phone keyboard (use big digits keypad)' : '\u2328 Use phone keyboard (letters, symbols) \u2014 keypad stays';
+    var el = gpsActiveEl();
+    if (el) { try { el.blur(); } catch (e) {} gpsSetActive(el.id, true); }
+  }
+  // Press-and-hold repeat for Backspace; fires once on tap.
+  function gpsBindPress(btn, fn, repeat) {
+    if (!btn) return;
+    var holdT = null, repT = null, down = false, pid = null, sx = 0, sy = 0;
+    function stop() { clearTimeout(holdT); clearInterval(repT); holdT = repT = null; down = false; pid = null; }
+    btn.addEventListener('pointerdown', function (ev) {
+      if (ev.button != null && ev.button !== 0) return;
+      ev.preventDefault(); // keep the caret/selection in the active field
+      stop();
+      down = true; pid = ev.pointerId; sx = ev.clientX; sy = ev.clientY;
+      fn(); // act immediately on touch-down (no 300 ms click delay, no missed taps if the layout shifts)
+      if (repeat) {
+        holdT = setTimeout(function tick() {
+          if (!down) return;
+          fn();
+          repT = setTimeout(tick, 85);
+        }, 420);
+      }
+    });
+    // Do NOT stop on pointerleave: touch pointers fire leave right after down on some devices.
+    btn.addEventListener('pointermove', function (ev) {
+      if (!down || ev.pointerId !== pid) return;
+      if (Math.abs(ev.clientX - sx) > 40 || Math.abs(ev.clientY - sy) > 40) stop(); // finger slid away = cancel repeat
+    });
+    ['pointerup', 'pointercancel'].forEach(function (n) { btn.addEventListener(n, stop); });
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    btn.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+    // Keyboard / assistive activation only (detail 0). Real taps/clicks already acted on pointerdown.
+    btn.addEventListener('click', function (ev) { if (ev.detail === 0) fn(); });
   }
   function openGpsConverter() { showView('gps'); }
   function initGps() {
@@ -3439,11 +3623,53 @@
         gpsConvertNow(false);
       });
     });
-    ['gpsInput', 'gpsGridInput', 'dmsLatD', 'dmsLatM', 'dmsLatS', 'dmsLonD', 'dmsLonM', 'dmsLonS', 'ddmLatD', 'ddmLatM', 'ddmLonD', 'ddmLonM', 'ddLat', 'ddLon'].forEach(function (id) {
-      $(id).addEventListener('input', function () { gpsConvertNow(false); });
+    GPS_FIELD_IDS.forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.addEventListener('input', function () { gps.active = id; gpsRememberSel(el); gpsFieldEdited(el); gpsConvertNow(false); gpsScheduleRemember(); gpsRenderActive(); });
+      el.addEventListener('focus', function () { gps.active = id; gpsRenderActive(); });
+      ['keyup', 'click', 'select', 'pointerup'].forEach(function (n) { el.addEventListener(n, function () { gpsRememberSel(el); }); });
+      el.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          if (gpsModeFields().length > 1) gpsNextField();
+          gpsConvertNow(true);
+        }
+      });
+      el.addEventListener('paste', function (ev) {
+        // Pasting a full coordinate (lat + lon, or UTM/MGRS) into a Lat or Lon box routes it to the freeform box.
+        if (gps.mode !== 'auto' || (id !== 'gpsLat' && id !== 'gpsLon')) return;
+        var t = '';
+        try { t = (ev.clipboardData || window.clipboardData).getData('text') || ''; } catch (e) {}
+        t = t.trim();
+        if (!t) return;
+        var groups = t.split(/[\s\/,;|]+/).filter(Boolean);
+        if (groups.length >= 2 || /[A-Za-z]{2,}/.test(t.replace(/[NSEW]/gi, ''))) {
+          ev.preventDefault();
+          $('gpsInput').value = t;
+          gps.source = 'free';
+          $('gpsLat').value = ''; $('gpsLon').value = '';
+          gps.active = 'gpsInput';
+          gps.sel.gpsInput = [t.length, t.length];
+          gpsConvertNow(true);
+          gpsRenderActive();
+        }
+      });
+    });
+    // Tapping a field wrapper/label activates that field.
+    Array.prototype.forEach.call(document.querySelectorAll('#view-gps .gpsfield, #view-gps .gpsgrid label, #view-gps .gpsfreefield'), function (w) {
+      w.addEventListener('pointerdown', function () {
+        var inp = w.querySelector('input, textarea');
+        if (inp && GPS_FIELD_IDS.indexOf(inp.id) >= 0) { gps.active = inp.id; setTimeout(gpsRenderActive, 0); }
+      });
     });
     $('gpsInput').addEventListener('change', function () { gpsConvertNow(true); });
-    Array.prototype.forEach.call(document.querySelectorAll('#gpsPad .gpskey'), function (b) { b.addEventListener('click', function () { gpsKey(b.dataset.gk); }); });
+    Array.prototype.forEach.call(document.querySelectorAll('#gpsPad .gpskey'), function (b) {
+      gpsBindPress(b, function () { gpsKey(b.dataset.gk); }, false);
+    });
+    gpsBindPress($('gpsBackspaceBtn'), gpsBackspace, true);
+    $('gpsClearFieldBtn').addEventListener('click', gpsClearField);
+    $('gpsClearAllBtn').addEventListener('click', gpsClear);
+    gpsBindPress($('gpsNextBtn'), gpsNextField, false);
     $('gpsKbdBtn').addEventListener('click', function () { gpsSetKeyboard(!gps.kbd); });
     $('gpsChips').addEventListener('click', function (ev) {
       var b = ev.target.closest('button[data-interp]'); if (!b) return;
@@ -3458,7 +3684,8 @@
         var lat = pos.coords.latitude, lon = pos.coords.longitude;
         if (gps.mode !== 'auto') gpsSetMode('auto');
         $('gpsInput').value = lat.toFixed(6) + ', ' + lon.toFixed(6);
-        gpsConvertNow(true);
+        $('gpsLat').value = ''; $('gpsLon').value = ''; gps.source = 'free';
+        gpsConvertNow(true); gpsRenderActive();
         gpsSetStatus('Current GPS position' + (pos.coords.accuracy ? ' (\u00b1' + Math.round(pos.coords.accuracy) + ' m)' : '') + '.', false);
       }, function (err) {
         gpsSetStatus('Could not get GPS (' + (err && err.code === 1 ? 'location permission denied' : 'no position fix') + ').', true);
@@ -3478,11 +3705,13 @@
       var x = gpsRecent()[+b.dataset.recent]; if (!x) return;
       if (gps.mode !== 'auto') gpsSetMode('auto');
       $('gpsInput').value = x.lat.toFixed(6) + ', ' + x.lon.toFixed(6);
-      gpsConvertNow(false);
+      $('gpsLat').value = ''; $('gpsLon').value = ''; gps.source = 'free'; gps.active = 'gpsInput';
+      gpsConvertNow(false); gpsRenderActive();
       window.scrollTo(0, 0);
     });
     gpsApplyDefaultsToRows();
     gpsSetKeyboard(false);
+    gpsRenderActive();
     renderGpsRecent();
   }
 

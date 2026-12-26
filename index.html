@@ -574,17 +574,20 @@
       <p class="muted small gpshemnote">No N/S/W/E or minus sign? Assumes <strong id="gpsHemAssume">N &amp; W</strong>.</p>
 
       <div class="gpspane" id="gpsPaneAuto">
-        <label class="field"><span>Type or paste what ground read</span>
-          <textarea id="gpsInput" rows="2" placeholder="e.g. 40 35 07 / 105 04 34&#10;or 13T DE 93555 92796" autocapitalize="characters" autocomplete="off" spellcheck="false"></textarea>
+        <div class="gpslatlon" id="gpsLatLon">
+          <div class="gpsfield" data-gpsfield="gpsLat">
+            <div class="gpsfieldhead"><span class="gpsfieldlbl">LATITUDE</span><span class="gpsactivetag" id="gpsLatTag">&#9679; TYPING HERE</span></div>
+            <input type="text" id="gpsLat" class="gpscoord" inputmode="none" placeholder="403512" aria-label="Latitude" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next">
+          </div>
+          <div class="gpsfield" data-gpsfield="gpsLon">
+            <div class="gpsfieldhead"><span class="gpsfieldlbl">LONGITUDE</span><span class="gpsactivetag" id="gpsLonTag">&#9679; TYPING HERE</span></div>
+            <input type="text" id="gpsLon" class="gpscoord" inputmode="none" placeholder="1050457" aria-label="Longitude" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+          </div>
+        </div>
+        <label class="field gpsfreefield" data-gpsfield="gpsInput"><span class="gpsfreehead">PASTE FULL COORDINATE / UTM / MGRS <span class="gpsactivetag" id="gpsFreeTag">&#9679; TYPING HERE</span></span>
+          <textarea id="gpsInput" rows="2" inputmode="none" placeholder="e.g. 40 35 07 / 105 04 34&#10;or 13T DE 93555 92796" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
         </label>
         <div class="gpschips hidden" id="gpsChips" aria-live="polite"></div>
-        <div class="gpspad" id="gpsPad" aria-label="Digits keypad">
-          <button type="button" class="gpskey" data-gk="1">1</button><button type="button" class="gpskey" data-gk="2">2</button><button type="button" class="gpskey" data-gk="3">3</button>
-          <button type="button" class="gpskey" data-gk="4">4</button><button type="button" class="gpskey" data-gk="5">5</button><button type="button" class="gpskey" data-gk="6">6</button>
-          <button type="button" class="gpskey" data-gk="7">7</button><button type="button" class="gpskey" data-gk="8">8</button><button type="button" class="gpskey" data-gk="9">9</button>
-          <button type="button" class="gpskey space" data-gk="space">SPACE</button><button type="button" class="gpskey" data-gk="0">0</button><button type="button" class="gpskey back" data-gk="back">&#9003;</button>
-        </div>
-        <button type="button" class="btn gpskbdtoggle" id="gpsKbdBtn">&#9000; Keyboard (decimals, symbols, UTM / MGRS letters)</button>
       </div>
 
       <div class="gpspane hidden" id="gpsPaneDms">
@@ -626,13 +629,29 @@
 
       <div class="gpspane hidden" id="gpsPaneGrid">
         <label class="field"><span>UTM or MGRS (WGS84)</span>
-          <input type="text" id="gpsGridInput" placeholder="13T 493555 4492796  or  13T DE 93555 92796" autocapitalize="characters" autocomplete="off" spellcheck="false">
+          <input type="text" id="gpsGridInput" inputmode="none" autocorrect="off" placeholder="13T 493555 4492796  or  13T DE 93555 92796" autocapitalize="characters" autocomplete="off" spellcheck="false">
         </label>
       </div>
 
+      <div class="gpseditbar" id="gpsEditBar">
+        <div class="gpsactivebar" id="gpsActiveBar" aria-live="polite">Typing into: <strong id="gpsActiveName">LATITUDE</strong> <span id="gpsActiveHint">&middot; tap a field to switch</span></div>
+        <div class="gpseditrow">
+          <button type="button" class="gpseditbtn gpsbackbtn" id="gpsBackspaceBtn" aria-label="Backspace: delete one character (hold to keep deleting)">&#9003; Backspace</button>
+          <button type="button" class="gpseditbtn gpsclearfieldbtn" id="gpsClearFieldBtn">&#10005; Clear Field</button>
+          <button type="button" class="gpseditbtn gpsnextbtn" id="gpsNextBtn">Lat &rarr; Lon &#9654;</button>
+          <button type="button" class="gpseditbtn gpsclearallbtn" id="gpsClearAllBtn">Clear All</button>
+        </div>
+        <div class="gpspad" id="gpsPad" aria-label="Digits keypad">
+          <button type="button" class="gpskey" data-gk="1">1</button><button type="button" class="gpskey" data-gk="2">2</button><button type="button" class="gpskey" data-gk="3">3</button>
+          <button type="button" class="gpskey" data-gk="4">4</button><button type="button" class="gpskey" data-gk="5">5</button><button type="button" class="gpskey" data-gk="6">6</button>
+          <button type="button" class="gpskey" data-gk="7">7</button><button type="button" class="gpskey" data-gk="8">8</button><button type="button" class="gpskey" data-gk="9">9</button>
+          <button type="button" class="gpskey space" data-gk="space" id="gpsSpaceKey">SPACE</button><button type="button" class="gpskey" data-gk="0">0</button><button type="button" class="gpskey dot" data-gk="dot">.</button>
+        </div>
+        <button type="button" class="btn gpskbdtoggle" id="gpsKbdBtn">&#9000; Use phone keyboard (letters, symbols) &mdash; keypad stays</button>
+      </div>
       <div class="btnrow gpsbtnrow">
         <button type="button" class="btn gpsmybtn" id="gpsMyBtn">&#9678; My Current GPS</button>
-        <button type="button" class="btn" id="gpsClearBtn">Clear</button>
+        <button type="button" class="btn" id="gpsClearBtn">Clear All</button>
       </div>
       <p class="gpsstatus" id="gpsStatus" aria-live="polite">Enter a coordinate in any format.</p>
     </div>
@@ -663,7 +682,7 @@
         <label class="field"><span>Dip site label (optional)</span><input type="text" id="gpsDipLabel" placeholder="e.g. Lake Alpha" autocomplete="off"></label>
         <div class="btnrow">
           <button type="button" class="btn primary" id="gpsSaveDipBtn">Save as Dip Site</button>
-          <button type="button" class="btn" id="gpsClearBtn2">Clear</button>
+          <button type="button" class="btn" id="gpsClearBtn2">Clear All</button>
         </div>
         <p class="muted small" id="gpsSaveMsg"></p>
       </div>
