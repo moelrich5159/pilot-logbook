@@ -13,6 +13,40 @@
   function lsKey(key) { return IS_DEMO ? DEMO_PREFIX + key : key; }
   var DEMO_SYNC_MSG = 'Demo mode \u2014 Google sync disabled';
 
+  // ======================= v36.1: auto-UPPERCASE every user text input =======================
+  // Delegated so inputs created later (HMGB tab, Duty Day, weather, etc.) are covered too.
+  // Cursor position is preserved (mapped through toUpperCase) so editing mid-string never jumps.
+  // Excluded: url / password / number / date / time / file / hidden (and other non-text types),
+  // plus anything marked data-no-upper="1" (QR payload import, export previews) so case-exact text stays intact.
+  var UPPER_SKIP_TYPES = { url: 1, password: 1, number: 1, date: 1, time: 1, file: 1, hidden: 1, 'datetime-local': 1, month: 1, week: 1, color: 1, range: 1, checkbox: 1, radio: 1, button: 1, submit: 1, reset: 1, image: 1 };
+  function upperEligible(el) {
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return false;
+    if (el.getAttribute('data-no-upper') === '1' || (el.closest && el.closest('[data-no-upper="1"]'))) return false;
+    if (el.readOnly || el.disabled) return false;
+    if (el.tagName === 'INPUT') {
+      var t = String(el.getAttribute('type') || 'text').toLowerCase();
+      if (UPPER_SKIP_TYPES[t]) return false;
+    }
+    return true;
+  }
+  function forceUpper(el) {
+    if (!upperEligible(el)) return;
+    var v = el.value;
+    if (typeof v !== 'string' || !v) return;
+    var up = v.toUpperCase();
+    if (up === v) return;
+    var s = null, e = null, dir;
+    try { s = el.selectionStart; e = el.selectionEnd; dir = el.selectionDirection; } catch (err) { s = null; }
+    el.value = up;
+    if (s !== null && s !== undefined && e !== null && e !== undefined) {
+      // Some characters change length when uppercased; map the caret through the same transform.
+      var ns = v.slice(0, s).toUpperCase().length, ne = v.slice(0, e).toUpperCase().length;
+      try { el.setSelectionRange(ns, ne, dir); } catch (err2) { /* inputs without selection support */ }
+    }
+  }
+  document.addEventListener('input', function (ev) { if (ev.isComposing) return; forceUpper(ev.target); }, true);
+  document.addEventListener('compositionend', function (ev) { forceUpper(ev.target); }, true);
+
   var LS = {
     entries: 'hlog.entries.v1',
     deleted: 'hlog.deleted.v1',
@@ -5809,6 +5843,27 @@
     ['fuel', 'Fuel / Snags / Notes']
   ];
   var dutyRoleView = '';
+  // v36.1: daily duty status — saved on each duty day record.
+  var DUTY_STATUSES = [
+    ['prepo', 'COMPANY PRE-PO', 'Company Pre-Position'],
+    ['standby', 'FIRE STANDBY (ON CONTRACT)', 'On contract, not on an active fire'],
+    ['active', 'ON CONTRACT — ACTIVE FIRE', 'On contract, assigned to an active fire']
+  ];
+  var DUTY_STATUS_KEYS = { prepo: 1, standby: 1, active: 1 };
+  var dutyStatusPick = '';
+  function dutyStatusLabel(k) {
+    for (var i = 0; i < DUTY_STATUSES.length; i++) if (DUTY_STATUSES[i][0] === k) return DUTY_STATUSES[i][1];
+    return '';
+  }
+  function dutyStatusHtml(selected) {
+    return '<div class="dutystatus" id="dutyStatusPick" role="group" aria-label="Duty Status">' +
+      '<div class="dutystatuslbl">Duty Status</div>' +
+      DUTY_STATUSES.map(function (x) {
+        var on = selected === x[0];
+        return '<button type="button" class="dutystatusbtn' + (on ? ' active' : '') + '" data-dutystatus="' + x[0] + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(x[2]) + '">' +
+          '<b>' + esc(x[1]) + '</b><small>' + esc(x[2]) + '</small></button>';
+      }).join('') + '</div>';
+  }
   var dutyCustomOpen = false;
   var dutyTimer = null;
 
@@ -5831,6 +5886,7 @@
       d.notes = d.notes || '';
       d.postNotes = d.postNotes || '';
       d.snags = d.snags || '';
+      d.dutyStatus = DUTY_STATUS_KEYS[d.dutyStatus] ? d.dutyStatus : '';
       return d;
     });
     s.offDays = s.offDays.filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x)); });
@@ -5994,6 +6050,7 @@
     var lines = [];
     lines.push('FIRE BUG — USFS MATOC B.24 DUTY DAY READOUT');
     lines.push('Role: ' + d.role + (d.aircraft ? ' · Aircraft: ' + d.aircraft : '') + (d.hitch ? ' · Hitch: ' + d.hitch : ''));
+    if (d.dutyStatus) lines.push('Duty status: ' + dutyStatusLabel(d.dutyStatus));
     lines.push('Duty start: ' + localStamp(d.start));
     lines.push('Duty end: ' + (d.end ? localStamp(d.end) : 'still on duty'));
     lines.push('Duty duration: ' + fmtHrs(dur) + ' hr (max 14.0)' + (dur > 14 ? ' — EXCEEDED' : ''));
@@ -6042,17 +6099,19 @@
     var s = dutyStore();
     var act = activeDuty(s);
     var role = dutyRoleView || (act ? act.role : (s.days.length ? s.days[s.days.length - 1].role : 'PIC'));
+    if (!dutyStatusPick && DUTY_STATUS_KEYS[s.pendingDutyStatus]) dutyStatusPick = s.pendingDutyStatus;
     dutyRoleView = role;
     var keepAircraft = $('dutyAircraft') ? $('dutyAircraft').value : '';
     var keepHitch = $('dutyHitch') ? $('dutyHitch').value : '';
     var html = '';
-    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v36</span></div>';
+    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v36.1</span></div>';
 
     if (!act) {
       html += '<div class="card dutycard" id="dutyStartCard"><h3 class="cardtitle">Start Duty Day</h3>' +
         '<p class="muted small">Role for this duty day: <b>' + role + '</b>. Pick PIC or SIC above.</p>' +
         '<label class="field"><span>Aircraft / Tail</span><input type="text" id="dutyAircraft" maxlength="24" placeholder="e.g. N123BH" autocomplete="off"></label>' +
         '<label class="field"><span>Hitch / Base</span><input type="text" id="dutyHitch" maxlength="40" placeholder="e.g. Helibase / hitch name" autocomplete="off"></label>' +
+        dutyStatusHtml(dutyStatusPick) +
         '<button type="button" class="btn primary dutybig" id="dutyStartNowBtn">START DUTY DAY — NOW</button>' +
         '<button type="button" class="btn dutybig" id="dutyCustomToggleBtn">Custom start time</button>' +
         '<div class="dutycustom' + (dutyCustomOpen ? '' : ' hidden') + '" id="dutyCustomBox">' +
@@ -6067,6 +6126,7 @@
       html += '<div class="card dutycard dutyactive" id="dutyActiveCard">' +
         '<div class="limtop"><span class="limlabel">ON DUTY · ' + esc(act.role) + '</span><span class="dutyclock" id="dutyElapsed">' + fmtHrs(elapsed) + ' hr</span></div>' +
         '<div class="dutymeta">Started ' + esc(localStamp(act.start)) + (act.aircraft ? ' · ' + esc(act.aircraft) : '') + (act.hitch ? ' · ' + esc(act.hitch) : '') + '</div>' +
+        dutyStatusHtml(act.dutyStatus || '') +
         '<div class="dutysteps">' + DUTY_STAGES.map(function (st, i) {
           return '<button type="button" class="dutystep' + (st[0] === act.stage ? ' active' : '') + (i < stageIdx ? ' done' : '') + '" data-dutystage="' + st[0] + '">' + (i + 1) + '<span>' + st[1] + '</span></button>';
         }).join('') + '</div></div>';
@@ -6129,7 +6189,8 @@
       html += '<div class="card dutycard"><h3 class="cardtitle">Duty Day History</h3><div class="dutyhist">' +
         done.slice(0, 14).map(function (d) {
           return '<div class="dutyhistrow"><b>' + esc(d.role) + '</b> ' + esc(localStamp(d.start)) + ' → ' + esc(localHM(d.end)) + ' · ' + fmtHrs(hrsBetween(d.start, d.end)) + ' hr' +
-            (d.aircraft ? ' · ' + esc(d.aircraft) : '') + '</div>';
+            (d.aircraft ? ' · ' + esc(d.aircraft) : '') +
+            (d.dutyStatus ? ' · <span class="dutyhiststatus">' + esc(dutyStatusLabel(d.dutyStatus)) + '</span>' : '') + '</div>';
         }).join('') + '</div></div>';
     }
     html += '<div class="card dutycard"><h3 class="cardtitle">Last 14 Days</h3><div class="dutydays">' +
@@ -6160,6 +6221,7 @@
       stage: 'brief',
       aircraft: ($('dutyAircraft') && $('dutyAircraft').value.trim()) || '',
       hitch: ($('dutyHitch') && $('dutyHitch').value.trim()) || '',
+      dutyStatus: DUTY_STATUS_KEYS[dutyStatusPick] ? dutyStatusPick : '',
       brief: {}, pre: {}, post: {}, notes: '', snags: '', postNotes: '',
       updatedAt: nowISO()
     };
@@ -6227,6 +6289,21 @@
       saveDutyNotesFromDom();
       var s, act;
       if (t.dataset.dutyrole) { dutyRoleView = t.dataset.dutyrole; renderDuty(); return; }
+      if (t.dataset.dutystatus) {
+        var pick = DUTY_STATUS_KEYS[t.dataset.dutystatus] ? t.dataset.dutystatus : '';
+        s = dutyStore(); act = activeDuty(s);
+        if (act) {
+          act.dutyStatus = act.dutyStatus === pick ? '' : pick;
+          act.updatedAt = nowISO();
+          saveDutyStore(s);
+        } else {
+          dutyStatusPick = dutyStatusPick === pick ? '' : pick;
+          s.pendingDutyStatus = dutyStatusPick;
+          saveDutyStore(s);
+        }
+        renderDuty();
+        return;
+      }
       if (t.id === 'dutyStartNowBtn') { startDutyDay(Date.now(), dutyRoleView || 'PIC'); return; }
       if (t.id === 'dutyCustomToggleBtn') { dutyCustomOpen = !dutyCustomOpen; renderDuty(); return; }
       if (t.id === 'dutyStartCustomBtn') { startDutyDay(parseLocalInput($('dutyCustomStart').value), dutyRoleView || 'PIC'); return; }

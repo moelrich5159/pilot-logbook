@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Fire Bug">
 <meta name="theme-color" content="#060c18">
-<link rel="stylesheet" href="./styles.css">
+<link rel="stylesheet" href="./styles.css?v=36.1">
 </head>
 <body class="dark">
 <div class="demobanner hidden" id="demoBanner" role="status">
@@ -489,7 +489,8 @@
         <div class="reservecfgrow">
           <input type="number" inputmode="numeric" min="0" max="9999" step="10" id="fbReserveSetInput" value="450" aria-label="Fuel reserve check in pounds">
           <span class="reservecfgunit">lbs</span>
-          <button type="button" class="reservepreset" data-reserve-preset="450" aria-pressed="true">450 lb<br><small>UH-60</small></button>
+          <button type="button" class="reservepreset" data-reserve-preset="400" aria-pressed="false">400 lb<br><small>UH-60 (20-min)</small></button>
+          <button type="button" class="reservepreset" data-reserve-preset="450" aria-pressed="true">450 lb<br><small>Personal</small></button>
           <button type="button" class="reservepreset" data-reserve-preset="200" aria-pressed="false">200 lb<br><small>Type 2</small></button>
           <button type="button" class="reservepreset" data-reserve-preset="150" aria-pressed="false">150 lb<br><small>Type 3</small></button>
         </div>
@@ -989,11 +990,11 @@
   </div>
 </div>
 
-<script src="./airports-icao.js"></script>
-<script src="./part95.js"></script>
-<script src="./gps-convert.js"></script>
-<script src="./app.js"></script>
-<script src="./qrgen.js"></script>
-<script src="./hmgb.js"></script>
+<script src="./airports-icao.js?v=36.1"></script>
+<script src="./part95.js?v=36.1"></script>
+<script src="./gps-convert.js?v=36.1"></script>
+<script src="./app.js?v=36.1"></script>
+<script src="./qrgen.js?v=36.1"></script>
+<script src="./hmgb.js?v=36.1"></script>
 </body>
 </html>

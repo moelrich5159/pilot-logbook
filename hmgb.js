@@ -349,7 +349,7 @@
       '</div>';
     h += '<div class="card hcard"><h3 class="cardtitle">Import / Paste QR Payload</h3>' +
       '<p class="muted small">No camera? Paste the QR payload text (or scan with your phone camera and paste the result).</p>' +
-      '<textarea id="hmgbImportText" rows="3" placeholder="FBHB1|{...} or FBCR1|{...}">' + esc(ui.importText) + '</textarea>' +
+      '<textarea id="hmgbImportText" data-no-upper="1" autocapitalize="off" spellcheck="false" rows="3" placeholder="FBHB1|{...} or FBCR1|{...}">' + esc(ui.importText) + '</textarea>' +
       '<div class="hbtnrow"><button type="button" class="btn primary" data-act="importQr" id="hmgbImportBtn">Import QR Payload</button></div>' +
       '<div id="hmgbImportResult" class="himportresult">' + importResultHtml() + '</div></div>';
     return h;
@@ -644,7 +644,7 @@
     });
     h += '</div>';
     h += '<div class="hbtnrow"><button type="button" class="btn" data-act="fireKml" id="hmgbFireKml">Export Fire KML (ForeFlight)</button><button type="button" class="btn" data-act="fireGpx" id="hmgbFireGpx">Export Fire GPX (ForeFlight)</button></div>';
-    h += '<textarea id="hmgbExportText" class="hexport' + (ui.exportText ? '' : ' hidden') + '" rows="4" readonly aria-label="Export preview">' + esc(ui.exportText) + '</textarea>';
+    h += '<textarea id="hmgbExportText" data-no-upper="1" class="hexport' + (ui.exportText ? '' : ' hidden') + '" rows="4" readonly aria-label="Export preview">' + esc(ui.exportText) + '</textarea>';
     h += '</div>';
 
     // comms
@@ -830,7 +830,7 @@
     h += '<div class="hbillsum" id="hmgbBillSummary">' + billSummaryHtml(br) + '</div>';
     h += '<div class="hgrid2"><label class="hfield"><span>HMGB Sign-off</span><input type="text" data-path="R.hmgbSign" value="' + attr(br.hmgbSign) + '"></label><label class="hfield"><span>Operator Sign-off</span><input type="text" data-path="R.operatorSign" value="' + attr(br.operatorSign) + '"></label></div>';
     h += '<div class="hbtnrow"><button type="button" class="btn primary" data-act="billCsv" id="hmgbBillCsv">Export CSV Summary</button><button type="button" class="btn" data-act="billCopy" id="hmgbBillCopy">Copy Summary</button></div>';
-    h += '<textarea id="hmgbBillCsvText" class="hexport' + (ui.billCsv ? '' : ' hidden') + '" rows="4" readonly>' + esc(ui.billCsv || '') + '</textarea></div>';
+    h += '<textarea id="hmgbBillCsvText" data-no-upper="1" class="hexport' + (ui.billCsv ? '' : ' hidden') + '" rows="4" readonly>' + esc(ui.billCsv || '') + '</textarea></div>';
     return h;
   }
   function billSummaryHtml(br) {
