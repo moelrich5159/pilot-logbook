@@ -450,9 +450,7 @@
       h += '<label class="field"><span>Email</span><input type="email" id="sbEmail" data-no-upper="1" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="email" inputmode="email" placeholder="you@example.com"></label>';
       if (mode !== 'magic') h += '<label class="field"><span>Password</span><input type="password" id="sbPassword" data-no-upper="1" autocapitalize="off" autocomplete="' + (mode === 'signup' ? 'new-password' : 'current-password') + '"></label>';
       h += '<button type="submit" class="btn primary block" id="sbAuthSubmit">' + (mode === 'signup' ? 'Create Account' : mode === 'magic' ? 'Email Me a Magic Link' : 'Sign In') + '</button></form>';
-      h += '<div class="sbdivider"><span>or</span></div>';
-      h += '<button type="button" class="btn block sboauth" id="sbGoogleBtn" data-provider="google">Continue with Google</button>';
-      h += '<button type="button" class="btn block sboauth" id="sbAppleBtn" data-provider="apple">Continue with Apple</button>';
+      // v37.0: Hide inactive Google/Apple OAuth buttons until live in Supabase
     } else {
       h += '<div class="sbacctline"><div><b>' + esc(s.user && s.user.email || 'Signed in') + '</b><div class="muted small">' + (queue().length ? queue().length + ' change(s) queued for cloud sync' : 'Cloud account connected') + '</div></div><span class="syncpill sbtier" id="sbTier">' + esc(tierLabel()) + '</span></div>';
       h += '<button type="button" class="btn block" id="sbSignOutBtn">Sign Out</button>';
@@ -463,8 +461,12 @@
     h += '<div class="sbgrid2"><label class="field"><span>Tail # (optional)</span><input type="text" id="sbTail" maxlength="10" autocapitalize="characters" value="' + esc(lp.tail || '') + '" placeholder="N123FB"></label>';
     h += '<label class="field"><span>Handle (optional)</span><input type="text" id="sbHandle" maxlength="80" autocapitalize="characters" value="' + esc(lp.handle || '') + '" placeholder="N123FB | SIC"></label></div>';
     h += '<label class="field"><span>Company Invite Code (optional)</span><input type="text" id="sbCompanyCode" maxlength="12" autocapitalize="characters" value="' + esc(lp.pendingCode || '') + '" placeholder="From your company"></label>';
+    h += '<div class="sbgpstip"><strong>\ud83d\udce1 GPS &amp; Off-Grid Tip:</strong> Keep Location set to <b>While Using App</b>. GPS works 100% off-grid with zero cell service and only fires 1-shot bursts on Takeoff, Land, P-POS, Dips &amp; Drops so it will not drain your battery.</div>';
+    h += '<label class="htoggle" style="margin:8px 0"><input type="checkbox" id="sbConsentChk"' + (lp.consentAck !== false ? ' checked' : '') + '><span>I Read &amp; Understand: Base contact info is shared only while live on an incident and is wiped on release.</span></label>';
+    h += '<p class="muted small" style="margin:4px 0 8px">Local-First &amp; Encrypted &mdash; You Own Your Hours.</p>';
     h += '<div class="sbrow"><span class="muted small">Plan</span><span class="syncpill sbtier" id="sbTierInline">' + esc(tierLabel()) + '</span>' + (lp.companyName ? '<span class="muted small">' + esc(lp.companyName) + '</span>' : '') + '</div>';
-    h += '<button type="button" class="btn primary block" id="sbSaveOnb">Save</button></div>';
+    h += '<button type="button" class="btn primary block" id="sbSaveOnb">Save</button>';
+    h += '<button type="button" class="btn block" id="openDevSimBtn" style="margin-top:8px">Dev / Demo Simulator</button></div>';
     h += '<div class="sbpubwrap">' + publicBlock(true) + '</div>';
     body.innerHTML = h;
     renderStatus();
@@ -495,8 +497,11 @@
         var handle = ($('sbHandle').value || '').trim().slice(0, 80);
         var code = ($('sbCompanyCode').value || '').trim().toUpperCase();
         if (code && !/^[A-Z0-9]{4,12}$/.test(code)) { setMsg('Company invite code is 4–12 letters or numbers.', true); return; }
-        if (code && !session()) { submitOnboarding({ role: lp2.role, tail: tail, handle: handle }, code).then(function () { setMsg('Saved on this device. Sign in to join your company with that code.'); }); return; }
-        submitOnboarding({ role: lp2.role, tail: tail, handle: handle }, code);
+        var ack = $('sbConsentChk') ? !!$('sbConsentChk').checked : true;
+        lp2.consentAck = ack; save(K_PROFILE, lp2);
+        if (window.FireBugCrew && typeof window.FireBugCrew.applyRoleAdaptiveNav === 'function') window.FireBugCrew.applyRoleAdaptiveNav();
+        if (code && !session()) { submitOnboarding({ role: lp2.role, tail: tail, handle: handle, consentAck: ack }, code).then(function () { setMsg('Saved on this device. Sign in to join your company with that code.'); }); return; }
+        submitOnboarding({ role: lp2.role, tail: tail, handle: handle, consentAck: ack }, code);
       }
     });
     document.addEventListener('submit', function (ev) {

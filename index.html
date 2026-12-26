@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Fire Bug">
 <meta name="theme-color" content="#060c18">
-<link rel="stylesheet" href="./styles.css?v=36.6">
+<link rel="stylesheet" href="./styles.css?v=37.0">
 </head>
 <body class="dark">
 <div class="demobanner hidden" id="demoBanner" role="status">
@@ -30,7 +30,7 @@
     <img src="./icon-192.png?v=36" alt="" class="logo" width="40" height="40">
     <div class="brand">
       <h1>Fire Bug</h1>
-      <div class="sub" id="headerSub">Offline-ready · backed up to Google Sheets</div>
+      <div class="sub" id="headerSub">Offline-ready · Encrypted Cloud Sync</div>
     </div>
     <span class="syncpill" id="syncPill" title="Sync status">Local</span>
     <button class="iconbtn" id="themeBtn" type="button" aria-label="Toggle light or dark mode">☀</button>
@@ -54,6 +54,8 @@
       <span class="hudlbl">BUG OUT</span>
       <span class="hudval" id="hudBugOutVal">&mdash;</span>
       <span class="hudcd hidden" id="hudBugOutCd"></span>
+      <span class="hudtrigger hidden" id="hudTriggerBadge"></span>
+      <button type="button" class="huddismiss hidden" id="hudRtbDismissBtn" aria-label="Dismiss RTB alert">Dismiss</button>
     </div>
   </div>
   <!-- v34: MATOC continuous flight heads-up: 4.0 hr Hobbs or 2 fuel cycles, whichever first -->
@@ -65,10 +67,7 @@
 </div>
 
 <main>
-  <div class="seedbanner hidden" id="seedBanner">
-    <span>Your reconciled logbook (1,721.3 hrs) is ready to load.</span>
-    <button type="button" class="btn small primary" id="seedBannerBtn">Load Reconciled Logbook (1,721.3 hrs)</button>
-  </div>
+
 
   <!-- ======================= TAB 1: LOG FLIGHT ======================= -->
   <section class="view active" id="view-log" aria-labelledby="logTitle">
@@ -76,24 +75,28 @@
       <h2 id="logTitle">Log Flight</h2>
       <button class="linkbtn hidden" id="cancelEditBtn" type="button">Cancel edit</button>
     </div>
-    <div class="modeswitch" id="logModeSwitch" role="tablist" aria-label="Logging mode">
-      <button type="button" class="modebtn active" data-logmode="single" id="modeSingleBtn">SINGLE SORTIE</button>
-      <button type="button" class="modebtn" data-logmode="split" id="modeSplitBtn">SPLIT FLIGHT</button>
-    </div>
-    <p class="modecaption" id="logModeCaption">One flight logged as a single sortie.</p>
+
 
     <form id="flightForm" autocomplete="off" novalidate>
       <input type="hidden" id="entryId">
       <div class="card">
-        <div class="grid2">
-          <label class="field"><span>Date</span><input type="date" id="fDate" required></label>
-          <label class="field"><span>Aircraft Type</span>
-            <select id="fType"></select>
+        <div class="fleetbar" id="fleetPickerRow">
+          <label class="field"><span>Company Fleet Quick-Fill <span class="probadge small">PRO</span></span>
+            <select id="fFleetSelect"><option value="">— Manual Entry / Select Fleet Aircraft —</option></select>
           </label>
         </div>
-        <div class="grid2">
+        <div class="grid2 log-dt-grid">
           <label class="field"><span>Tail / Reg</span><select id="fTail"></select></label>
-          <label class="field"><span>Route (From – To)</span><input type="text" id="fRoute" placeholder="e.g. KBJC – Local"><button type="button" class="btn small routepickbtn" id="fRoutePickBtn">&#9992; Pick ICAO airports</button></label>
+          <label class="field"><span>Aircraft Type / Variant</span><select id="fType"></select></label>
+        </div>
+        <div class="hobbsrow hobbslead">
+          <label class="field"><span>Current / Starting Hobbs</span><input type="number" id="fHobbsStart" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+          <label class="field"><span>Ending Hobbs</span><input type="number" id="fHobbsEnd" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
+        </div>
+        <p class="muted small hobbsnote" id="fHobbsNote">Starting Hobbs auto-fills per tail. Enter Ending Hobbs to compute flight time automatically.</p>
+        <div class="grid2 log-dt-grid">
+          <label class="field"><span>Date</span><input type="date" id="fDate" required></label>
+          <label class="field"><span>Route (From – To)</span><input type="text" id="fRoute" placeholder="e.g. KSMN – Local"><button type="button" class="btn small routepickbtn" id="fRoutePickBtn">&#9992; Pick ICAO airports</button></label>
         </div>
         <div class="hidden" id="newTailRow">
           <div class="inline">
@@ -114,14 +117,8 @@
         <label class="field big"><span>Total Flight Time (hrs)</span>
           <input type="number" id="fTotal" inputmode="decimal" step="0.1" min="0" placeholder="0.0">
         </label>
-        <div class="hobbsrow">
-          <label class="field"><span>Start Hobbs <small>(optional)</small></span><input type="number" id="fHobbsStart" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
-          <label class="field"><span>End Hobbs <small>(optional)</small></span><input type="number" id="fHobbsEnd" inputmode="decimal" step="0.1" min="0" placeholder="0.0"></label>
-        </div>
-        <p class="muted small hobbsnote" id="fHobbsNote">Start Hobbs fills in from this tail's last Ending Hobbs. Enter both to calculate flight time.</p>
+        <p class="muted small" id="fRoleAutoNote">PIC / SIC auto-fills from your active Duty role (both freely editable for splits).</p>
         <div class="quickbtns">
-          <button type="button" class="btn chipbtn" data-quick="pic">All PIC</button>
-          <button type="button" class="btn chipbtn" data-quick="sic">All SIC</button>
           <button type="button" class="btn chipbtn" data-quick="xc">All XC</button>
         </div>
         <p class="muted small quicksum hidden" id="fQuickSum" aria-live="polite"></p>
@@ -252,6 +249,21 @@
       <div class="kpis small" id="resumeGrid"></div>
     </div>
 
+    <div class="card" id="totReportCard">
+      <h3 class="cardtitle">1-Tap Experience Report Generator</h3>
+      <div class="btnrow wrap" id="totReportBtns">
+        <button type="button" class="btn small" data-rep-period="30">30-Day</button>
+        <button type="button" class="btn small" data-rep-period="60">60-Day</button>
+        <button type="button" class="btn small" data-rep-period="90">90-Day</button>
+        <button type="button" class="btn small" data-rep-period="365">Yearly (12-Mo)</button>
+        <button type="button" class="btn small primary" data-rep-period="career">Career</button>
+      </div>
+      <pre class="totreport-out hidden" id="totReportOut"></pre>
+      <button type="button" class="btn small primary hidden" id="totReportCopyBtn" style="margin-top:8px">Copy Report</button>
+    </div>
+
+    <div id="priorCarrySlot"></div>
+
     <div class="card">
       <h3 class="cardtitle">Mission Counts</h3>
       <div class="kpis small" id="countGrid"></div>
@@ -271,7 +283,9 @@
   <!-- ======================= TAB: DUTY DAY (v35) ======================= -->
   <section class="view" id="view-duty" aria-labelledby="dutyTitle">
     <div class="viewhead"><h2 id="dutyTitle">Duty Day</h2><span class="offlinepill">OFFLINE OK</span></div>
+    <div id="dutyPromptBanner" class="dutyprompt hidden" role="status"></div>
     <div id="dutyRoot"></div>
+    <div id="dutyCrewSlot"></div>
   </section>
 
   <!-- ======================= TAB: USFS LIMITS ======================= -->
@@ -330,7 +344,7 @@
         <button type="button" class="icaoBtn" id="opsToBtn" data-icao-target="arr" aria-label="Destination airport">
           <span class="icaolbl">TO</span><strong class="icaocode" id="opsToCode">&mdash;</strong><span class="icaoname" id="opsToName">Tap to pick</span>
         </button>
-        <button type="button" class="btn small newhitchbtn" id="newHitchBtn" title="Clear last-landed rollover for a new hitch">New Hitch</button>
+
       </div>
       <div class="routechips" id="opsRouteChips">
         <span class="gpschip" id="opsGpsChip"></span>
@@ -377,15 +391,18 @@
     <!-- PHASE 1: PRE-FLIGHT (disappearing checklist) -->
     <div class="card phasecard" id="preflightCard">
       <div class="phasehead" id="preFullHead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 9</span></div>
-      <div class="presummary hidden" id="preSummaryBar">
-        <span class="presumtxt" id="preSummaryTxt">&#10003; Pre-Flight 9/9</span>
-        <div class="presumrigs">
-          <button type="button" class="presumpill" id="preSumBucket" aria-pressed="false">Bucket</button>
-          <button type="button" class="presumpill" id="preSumTanked" aria-pressed="false">Tanked</button>
-        </div>
-        <button type="button" class="btn small presumedit" id="preEditBtn">Edit</button>
+      <div class="presummary hidden" id="preSummaryBar" role="button" tabindex="0" aria-label="Expand Pre-Flight checklist">
+        <span class="presumtxt" id="preSummaryTxt">&#10003; Pre-Flight Complete</span>
+        <span class="muted small">Tap to expand</span>
+      </div>
+      <div class="wxpro-solar-slot" data-solar-slot="preflight"></div>
+      <div class="wxpro-slot" data-wx-slot="preflight"></div>
+      <div class="missionchecks premission" id="preMissionChecks">
+        <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
+        <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
       </div>
       <div class="cklist" id="preList">
+        <div class="ckrow" data-ck="wxnotams" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Weather / NOTAMs</span></div>
         <div class="ckrow" data-ck="logbook" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Logbook</span></div>
         <div class="ckrow" data-ck="wb" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Weight and Balance</span></div>
         <div class="ckrow" data-ck="preflight" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Preflight</span></div>
@@ -408,21 +425,7 @@
           <button type="button" class="btn small ckfreqbtn" id="preFreqReviewBtn" data-cockpit-jump="freqs">Review / Update Freqs</button>
         </div>
       </div>
-      <div class="missionchecks premission" id="preMissionChecks">
-        <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
-        <label class="missioncheck"><input type="checkbox" id="opsTankedChk"><span>Tanked</span></label>
-      </div>
-      <!-- v36.5: Daylight & EECT Cutoff (MATOC) -->
-      <div class="eectstrip" id="eectStrip" aria-label="Daylight and EECT cutoff">
-        <div class="eectstriphead"><span class="eectstriptitle">Daylight &amp; EECT Cutoff (MATOC)</span><span class="eectsrc" id="eectSrc">&mdash;</span></div>
-        <div class="eectgrid" id="eectGrid"></div>
-        <div class="eectbufrow"><span class="eectbuflbl">RTB buffer before EECT</span><span class="eectbufpills" id="eectBufPills" role="group" aria-label="RTB buffer minutes">
-          <button type="button" class="eectbufpill" data-rtb-buf="15" aria-pressed="false">15m</button>
-          <button type="button" class="eectbufpill" data-rtb-buf="30" aria-pressed="true">30m</button>
-          <button type="button" class="eectbufpill" data-rtb-buf="45" aria-pressed="false">45m</button>
-        </span></div>
-        <div class="eectnote">Day VFR ops end at EECT (end of evening civil twilight, sun 6&deg; below horizon). Land by EECT.</div>
-      </div>
+      <div class="hidden" id="eectStrip"><span id="eectSrc"></span><div id="eectGrid"></div><span id="eectBufPills"></span></div>
     </div>
 
     <!-- v33/v34: Route (ICAO), GPS auto-altitude, Landings / LANDED / SHUTDOWN, FUEL? hot refuel vs shutdown -->
@@ -523,7 +526,7 @@
     <div class="card" id="opsLogCard">
       <h3 class="cardtitle">Log This Flight</h3>
       <div class="opspreview" id="opsPreview" aria-live="polite"></div>
-      <button type="button" class="mtnpill" id="opsMountainBtn" aria-pressed="false"><span class="mtnname" id="opsMountainLabel">Mountain (14 CFR 95)</span><span class="mtnwhy" id="opsMountainWhy">Auto: altitude &ge; 5,000 ft or Part 95 GPS &middot; tap to change</span></button>
+
       <div class="formwarn hidden" id="opsLogWarn"></div>
       <button type="button" class="btn primary bigbtn opslogbtn" id="opsLogBtn">Log Flight</button>
       <div class="btnrow">
@@ -552,6 +555,19 @@
       <button type="button" class="cockpitjumpbtn" data-cockpit-jump="dips">Dips &amp; Drops</button>
       <button type="button" class="cockpitjumpbtn" data-cockpit-jump="freqs">Freqs</button>
       <button type="button" class="cockpitjumpbtn" data-cockpit-jump="gps">GPS</button>
+      <button type="button" class="cockpitjumpbtn" data-cockpit-jump="wx">WX</button>
+    </div>
+    <div class="card smashcard" id="cockpitSmashCard">
+      <div class="hitch-head"><h3 class="cardtitle" style="margin:0">Cockpit Quick-Action Smash</h3><span class="syncbadge">PIC &harr; SIC SYNC</span></div>
+      <div class="smashgrid">
+        <button type="button" class="smashbtn ppos" id="smashPposBtn"><span class="smashbig">PRESENT POSITION</span><small>1-Shot GPS &rarr; Garmin DDM + ForeFlight</small></button>
+        <button type="button" class="smashbtn dip" id="smashDipBtn"><span class="smashbig">+1 DIP SITE</span><small>Count + 1-Shot GPS &amp; Time</small></button>
+        <button type="button" class="smashbtn drop" id="smashDropBtn"><span class="smashbig">+1 DROP SITE</span><small>Count + GPS + Gallons</small></button>
+      </div>
+      <div class="smashout hidden" id="smashPposOut" aria-live="polite"></div>
+    </div>
+    <div class="card" id="cockpitWxCard" data-cockpit-anchor="wx">
+      <div class="wxpro-slot" data-wx-slot="cockpit"></div>
     </div>
     <div class="cockpitflight" id="cockpitFlightStrip" aria-live="polite"></div>
 
@@ -853,81 +869,53 @@
 
   <!-- ======================= TAB 4: BACKUP & SYNC ======================= -->
   <section class="view" id="view-backup" aria-labelledby="bkTitle">
-    <div class="viewhead"><h2 id="bkTitle">Backup &amp; Google Sync</h2></div>
+    <div class="viewhead"><h2 id="bkTitle">Backup &amp; Cloud Sync</h2></div>
 
     <div class="card">
-      <h3 class="cardtitle">Reconciled Logbook</h3>
-      <p class="muted small">One tap loads the reconciled carry-over baseline and all 70 civilian helicopter flights (1,721.3 hrs, all PIC). A fresh install loads this automatically.</p>
-      <button type="button" class="btn primary block" id="loadSeedBtn">Load Reconciled Logbook (1,721.3 hrs)</button>
+      <h3 class="cardtitle">Local-First &amp; Encrypted &mdash; You Own Your Hours</h3>
+      <p class="muted small">Every flight, duty day, and fuel check saves offline on your device first and syncs via encrypted cloud backup when online. Export your full FAA-ready logbook anytime.</p>
+      <div class="statusbox" id="syncStatus">Offline-ready &middot; Local-first encrypted storage active.</div>
     </div>
 
-    <div class="card">
-      <h3 class="cardtitle">Google Sheets Backup</h3>
-      <p class="muted small">These settings stay only on this device. Nothing here is stored in the public app code.</p>
-      <label class="field"><span>Google Sheet URL</span><input type="url" id="sSheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url"></label>
-      <a class="btn block hidden" id="openSheetBtn" target="_blank" rel="noopener">Open My Google Sheet</a>
-      <label class="field"><span>Apps Script Web App URL</span><input type="url" id="sScriptUrl" placeholder="https://script.google.com/macros/s/…/exec" inputmode="url"></label>
-      <label class="field"><span>Sync Passphrase / Token</span>
-        <div class="inline">
-          <input type="password" id="sToken" placeholder="Your private sync passphrase" autocomplete="new-password">
-          <button type="button" class="btn small" id="showTokenBtn">Show</button>
-        </div>
-      </label>
-      <div class="inline wrap">
-        <button type="button" class="btn small" id="genTokenBtn">Generate Strong Passphrase</button>
-        <button type="button" class="btn small" id="saveSettingsBtn">Save Settings</button>
+    <div class="card" id="dateRangeExportCard">
+      <h3 class="cardtitle">Date-Range Export &amp; Print Preview</h3>
+      <div class="btnrow wrap" id="expRangeBtns">
+        <button type="button" class="btn small" data-exprange="30">Last 30d</button>
+        <button type="button" class="btn small" data-exprange="60">Last 60d</button>
+        <button type="button" class="btn small" data-exprange="90">Last 90d</button>
+        <button type="button" class="btn small" data-exprange="365">Last 12 Mo</button>
+        <button type="button" class="btn small" data-exprange="hitch">This Hitch</button>
+        <button type="button" class="btn small primary" data-exprange="all">All Time</button>
       </div>
-      <label class="checkline"><input type="checkbox" id="sAutoSync"> <span>Auto-sync new or edited flights when online</span></label>
-      <div class="btnrow">
-        <button type="button" class="btn" id="testConnBtn">Test Connection</button>
-        <button type="button" class="btn primary" id="syncNowBtn">Sync Pending to Google Sheet</button>
-        <button type="button" class="btn" id="pullBtn">Pull / Restore from Google Sheet</button>
+      <div class="grid2" style="margin-top:8px">
+        <label class="field"><span>From</span><input type="date" id="expFromDate"></label>
+        <label class="field"><span>To</span><input type="date" id="expToDate"></label>
       </div>
-      <div class="statusbox" id="syncStatus">Not configured yet. Flights are saved safely on this device.</div>
-    </div>
-
-    <details class="card guide">
-      <summary><strong>60-Second Google Sheets Sync Setup</strong></summary>
-      <ol>
-        <li>Open your master logbook Google Sheet on a computer.</li>
-        <li>Click <b>Extensions → Apps Script</b>.</li>
-        <li>Delete any starter code, then tap <b>Copy Apps Script Code</b> below and paste it in. Click <b>Save</b> (disk icon).</li>
-        <li>In the pasted code, change <code>const SYNC_TOKEN = 'CHANGE_ME';</code> to your own passphrase (or the one generated above). Keep it private.</li>
-        <li>Click <b>Deploy → New deployment</b>. Click the gear next to “Select type” and choose <b>Web app</b>.</li>
-        <li>Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>. Click <b>Deploy</b> and approve the permissions (your own script).</li>
-        <li>Copy the <b>Web app URL</b> (ends in <code>/exec</code>) and paste it into “Apps Script Web App URL” above, along with the same passphrase. Tap <b>Save Settings</b>, then <b>Test Connection</b>.</li>
-        <li>Paste your Google Sheet’s address into “Google Sheet URL” for the one-tap <b>Open My Google Sheet</b> button.</li>
-      </ol>
-      <p class="muted small">Each flight is matched by its Entry ID, so syncing again updates the same row and never creates duplicates. If you edit the script later, use Deploy → Manage deployments → pencil → Version: New version so the URL stays the same.</p>
-      <button type="button" class="btn primary" id="copyScriptBtn">Copy Apps Script Code</button>
-    </details>
-
-    <div class="card">
-      <h3 class="cardtitle">Export / Import</h3>
-      <div class="btnrow">
+      <div class="exppreview" id="expPreviewBox">Select a range to preview entries &amp; totals before exporting or printing.</div>
+      <div class="btnrow" style="margin-top:8px">
+        <button type="button" class="btn primary" id="expPrintPreviewBtn">Print / Save PDF</button>
         <button type="button" class="btn" id="exportCsvBtn">Export CSV</button>
-        <button type="button" class="btn" id="exportJsonBtn">Export JSON Backup</button>
+        <button type="button" class="btn" id="exportJsonBtn">Export JSON</button>
         <label class="btn filebtn">Import JSON / CSV<input type="file" id="importFile" accept=".json,.csv,application/json,text/csv" hidden></label>
       </div>
-      <p class="muted small">CSV uses the same 38 columns of the Google Sheet “Logbook” tab. Import merges by Entry ID (existing entries are updated, new ones added).</p>
       <div class="statusbox" id="ioStatus"></div>
     </div>
 
     <div class="card">
       <h3 class="cardtitle">Storage on This Device</h3>
       <div class="statusbox" id="storageStatus"></div>
-      <button type="button" class="btn danger" id="wipeBtn">Erase All Local Flights…</button>
+      <button type="button" class="btn danger" id="wipeBtn">Erase All Local Flights&hellip;</button>
     </div>
 
-    <div class="card" id="backupDemoCard">
-      <h3 class="cardtitle">Practice / Demo Mode</h3>
-      <p class="muted small">Test the flight timer, fuel burn, Bug-Out alerts, and logging in a sandboxed practice session without touching your real logbook.</p>
-      <a class="btn block" href="./?demo=1" id="openDemoLink">Open Demo Mode</a>
+    <div class="card" id="backupDevSimCard">
+      <h3 class="cardtitle">Owner / Dev Simulator</h3>
+      <p class="muted small">Spawn a full fake crew at Salmon Helibase (PIC, SIC, Crew Chief, Mechanic 2, Fueler, HMGB), switch roles live, test Free vs. Pro gating, and clear with one tap without touching your real logbook.</p>
+      <button type="button" class="btn primary block" id="openDevSimBtn">Open Dev / Demo Simulator</button>
     </div>
   </section>
   <!-- ======================= TAB: HMGB (v36) ======================= -->
   <section class="view" id="view-hmgb" aria-labelledby="hmgbTitle">
-    <div class="viewhead"><h2 id="hmgbTitle">HMGB &middot; Helibase Ops</h2><span class="offlinepill">OFFLINE OK</span></div>
+    <div class="viewhead"><h2 id="hmgbTitle">Base &middot; Helibase Ops</h2><span class="offlinepill">OFFLINE OK</span></div>
     <div id="hmgbRoot"></div>
   </section>
 
@@ -941,7 +929,7 @@
   <button type="button" class="tab" data-view="history"><span class="ticon">&#9776;</span><span>Logbook</span></button>
   <button type="button" class="tab" data-view="totals"><span class="ticon">&#931;</span><span>Totals</span></button>
   <button type="button" class="tab" data-view="limits"><span class="ticon">&#9201;</span><span>USFS</span></button>
-  <button type="button" class="tab" data-view="hmgb"><span class="ticon">&#9873;</span><span>HMGB</span></button>
+  <button type="button" class="tab" data-view="hmgb"><span class="ticon">&#9873;</span><span>Base</span></button>
   <button type="button" class="tab" data-view="backup"><span class="ticon">&#9729;</span><span>Backup</span></button>
 </nav>
 
@@ -1042,13 +1030,16 @@
   </div>
 </div>
 
-<script src="./solar.js?v=36.6"></script>
-<script src="./airports-icao.js?v=36.6"></script>
-<script src="./part95.js?v=36.6"></script>
-<script src="./gps-convert.js?v=36.6"></script>
-<script src="./app.js?v=36.6"></script>
-<script src="./qrgen.js?v=36.6"></script>
-<script src="./hmgb.js?v=36.6"></script>
-<script src="./supabase-sync.js?v=36.6"></script>
+<script src="./solar.js?v=37.0"></script>
+<script src="./airports-icao.js?v=37.0"></script>
+<script src="./part95.js?v=37.0"></script>
+<script src="./gps-convert.js?v=37.0"></script>
+<script src="./wx-pro.js?v=37.0"></script>
+<script src="./base-map.js?v=37.0"></script>
+<script src="./crew-sim.js?v=37.0"></script>
+<script src="./app.js?v=37.0"></script>
+<script src="./qrgen.js?v=37.0"></script>
+<script src="./hmgb.js?v=37.0"></script>
+<script src="./supabase-sync.js?v=37.0"></script>
 </body>
 </html>

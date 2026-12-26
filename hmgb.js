@@ -118,7 +118,7 @@
     };
   }
   function seedStore() {
-    var s = { v: 36, sub: 'crew', role: 'PIC', myName: '', privacy: true, baseWidePreview: false, activeBaseId: 'KSMN', bases: {}, joined: [], preuse: {}, billing: {}, updatedAt: nowISO() };
+    var s = { v: 36, sub: 'map', role: 'PIC', myName: '', privacy: true, baseWidePreview: false, activeBaseId: 'KSMN', bases: {}, joined: [], preuse: {}, billing: {}, updatedAt: nowISO() };
     s.bases.KSMN = newBaseRecord(KSMN);
     s.bases.KSMN.company = 'Fire Bug Heli';
     s.bases.KSMN.ship = { tail: 'N911BH', company: 'Fire Bug Heli', pad: 'Pad 1' };
@@ -137,7 +137,7 @@
     if (S.privacy === undefined) S.privacy = true;
     if (!S.access) S.access = { KSMN: 'manager' };
     if (!Array.isArray(S.audit)) S.audit = [];
-    if (S.consent === undefined) S.consent = false;
+    if (S.consent === undefined) S.consent = true;
     Object.keys(S.bases).forEach(function (id) {
       var b = S.bases[id];
       if (!b.memberKey) b.memberKey = 'M' + Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -232,7 +232,7 @@
 
   // ---------------- rendering helpers ----------------
   var ui = { selectedItem: null, baseSearch: '', importOpen: false, importText: '', pendingJoin: null, narrEdit: false, addKind: 'pad', pinType: 'dip', preuseSec: 'aircraft', mapZoom: false, exportText: '' };
-  var SUBS = [['crew', 'Crew & QR'], ['map', 'Base Map'], ['fires', 'Fires & Comms'], ['matoc', 'MATOC']];
+  var SUBS = [['map', 'Base Map'], ['fires', 'Fires & Comms'], ['crew', 'Crew & Timeline'], ['intel', 'Local Intel'], ['matoc', 'QR & MATOC']];
 
   function contactLinks(p) {
     var h = '';
@@ -241,8 +241,12 @@
     return h ? '<div class="hcontactbtns">' + h + '</div>' : '<div class="muted small">No cell / email yet</div>';
   }
   function personFields(path, p, label) {
-    var gate = (!store().consent && /^(B\.crew|B\.managers)/.test(path)) ? ' disabled' : '';
-    return '<div class="hperson" data-person="' + attr(path) + '"><div class="hpersonlbl">' + esc(label) + '</div>' +
+    var gate = '';
+    var roleVal = (p && p.roleLabel) ? p.roleLabel : label;
+    return '<div class="hperson" data-person="' + attr(path) + '"><div class="hpersonlbl">' +
+      '<input type="text" class="hroleedit" data-path="' + attr(path) + '.roleLabel" value="' + attr(roleVal) + '" aria-label="Contact role" list="hRolePresets">' +
+      '<datalist id="hRolePresets"><option value="PIC"><option value="SIC"><option value="Crew Chief"><option value="Mechanic 1"><option value="Mechanic 2"><option value="Fueler"><option value="HMGB"><option value="HEBM"><option value="ATGS"><option value="Base Ops"></datalist>' +
+      '</div>' +
       '<div class="hgrid3">' +
       '<label class="hfield"><span>Name</span><input type="text"' + gate + ' data-path="' + attr(path) + '.name" value="' + attr(p.name) + '" autocomplete="name"></label>' +
       '<label class="hfield"><span>Cell</span><input type="tel"' + gate + ' data-path="' + attr(path) + '.cell" value="' + attr(p.cell) + '" inputmode="tel"></label>' +
@@ -266,15 +270,36 @@
     var root = $('hmgbRoot');
     if (!root) return;
     var s = store(), b = base();
-    var html = '<div class="hsubpills" role="tablist" aria-label="HMGB sections">';
+    try {
+      var prof = load('hlog.sb.profile.v1', {});
+      if (!s.myName && prof.handle) s.myName = prof.handle;
+      if (window.FireBugCrew && typeof window.FireBugCrew.activeRole === 'function') {
+        s.role = window.FireBugCrew.activeRole();
+      }
+    } catch (e) {}
+    var presenceCls = s.purgedAt ? 'cleared' : (b && b.code ? 'live' : 'off');
+    var presenceTxt = s.purgedAt ? 'RELEASED · PERSONAL INFO ERASED' : (b && b.code ? ('LIVE ON INCIDENT · ' + b.code) : 'NOT LIVE ON INCIDENT');
+    var html = '<div class="hsubpills hsubpills-bold" role="tablist" aria-label="Base sections">';
     SUBS.forEach(function (x) { html += '<button type="button" class="hsubpill' + (s.sub === x[0] ? ' active' : '') + '" data-hsub="' + x[0] + '" role="tab" aria-selected="' + (s.sub === x[0]) + '">' + x[1] + '</button>'; });
     html += '</div>';
-    html += '<div class="hbasebar"><span class="hbasebarname">' + esc(b.name) + '</span>' + (b.demo ? '<span class="hdemobadge">Demo / Showcase</span>' : '') + '<span class="hrolebadge">You: ' + esc(s.role) + '</span></div>';
-    if (s.sub === 'map') html += renderMap();
+    html += '<div class="hbasebar"><span class="hbasebarname">' + esc(b.name) + '</span>' +
+      '<span class="hpresence ' + presenceCls + '" id="hmgbPresencePill">' + esc(presenceTxt) + '</span>' +
+      '<span class="hrolebadge">You: ' + esc(s.role) + '</span></div>';
+    if (s.sub === 'map') html += '<div id="baseMapSlot"></div>';
+    else if (s.sub === 'intel') html += '<div id="baseIntelSlot"></div>';
     else if (s.sub === 'fires') html += renderFires();
     else if (s.sub === 'matoc') html += renderMatoc();
-    else html += renderCrew();
+    else html += '<div id="baseTimelineSlot"></div>' + renderCrew();
     root.innerHTML = html;
+    if (s.sub === 'map' && window.FireBugBaseMap) {
+      window.FireBugBaseMap.renderMap($('baseMapSlot'), { id: b.code || b.id || 'KSMN', name: b.name, lat: b.lat || 45.1239, lon: b.lon || -113.8814 });
+    }
+    if (s.sub === 'intel' && window.FireBugBaseMap) {
+      window.FireBugBaseMap.renderLocalIntel($('baseIntelSlot'), b.code || b.id || 'KSMN');
+    }
+    if (s.sub === 'crew' && window.FireBugCrew) {
+      window.FireBugCrew.renderHmgbTimeline($('baseTimelineSlot'));
+    }
   }
 
   // ---------------- Sub-view 1: Crew & QR ----------------
@@ -311,7 +336,7 @@
     // ship crew roster
     h += '<div class="card hcard" id="hmgbPrivacyCard"><h3 class="cardtitle">Privacy Notice</h3>' +
       '<p class="small">Your name, cell phone and email are shared only with your assigned HMGB, HEBM and your Operator/Company. They are never sold, never posted publicly, and never shown base-wide. Base-wide and national views show only operational info (Tail #, Company, Pad, Role). Public posts and edits show an operational handle (e.g. <b>' + esc(opHandle()) + '</b>, <b>Air Attack</b>, <b>Salmon HEBM</b>) instead of your real name; a private audit trail on this device links each change to the account/device that made it. Personal contact info is deleted from the incident when you are released.</p>' +
-      '<label class="htoggle"><input type="checkbox" id="hmgbConsent"' + (s.consent ? ' checked' : '') + '><span>I Read &amp; Understand</span></label>' +
+      '<p class="muted small">Privacy consent acknowledged during initial profile setup.</p>' +
       '<div class="hbtnrow"><button type="button" class="btn" data-act="releasePurge" id="hmgbReleasePurge">Released from Incident \u2014 Delete Personal Info</button></div>' +
       (s.purgedAt ? '<div class="muted small" id="hmgbPurgedNote">Personal info deleted ' + esc(stamp(s.purgedAt)) + '</div>' : '') + '</div>';
     h += '<div class="card hcard"><h3 class="cardtitle">Ship Crew Roster</h3>';
@@ -395,7 +420,7 @@
       persist(); ui.importMsg = 'Manager access granted for ' + mb.name + ' \u2014 layout, hazards and official comms unlocked (HEBM / HMGB / ATGS roles).'; ui.importErr = false; render(); return p;
     }
     // crew handshake
-    if (!store().consent) { ui.importMsg = 'Please check \u201cI Read & Understand\u201d in the privacy notice before sharing or importing crew contact info.'; ui.importErr = true; render(); return p; }
+    // v37.0: consent collected once in initial profile setup
     var b = base(), d = p.data;
     if (d.tail) b.ship.tail = d.tail;
     if (d.company) { b.ship.company = d.company; if (!b.company) b.company = d.company; }

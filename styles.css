@@ -1398,3 +1398,185 @@ body:not(.dark) .sbdialog{background:#fff;color:#0A192F;border-color:#cbd5e1}
 .sbpubwrap{border-top:1px solid #334e6f;margin-top:14px;padding-top:8px}
 .sbcard .sbcounts{margin:2px 0 4px}
 @media (max-width:420px){.sbgrid2{grid-template-columns:1fr}.sbacct{max-width:78px}}
+
+
+/* ======================= Fire Bug v37.0 Styles ======================= */
+.hudtrigger{display:inline-block;margin-left:6px;padding:2px 7px;border-radius:999px;background:#ef4444;color:#fff;font-size:11px;font-weight:800;letter-spacing:.04em}
+.huddismiss{margin-left:6px;padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.35);background:rgba(0,0,0,.35);color:#fff;font-size:11px;font-weight:700;cursor:pointer}
+
+/* Log tab Date & Aircraft Type overlap fix */
+.log-dt-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+.log-dt-grid .field{min-width:0}
+.log-dt-grid input,.log-dt-grid select{width:100%;max-width:100%;box-sizing:border-box}
+@media (max-width:460px){.log-dt-grid{grid-template-columns:1fr}}
+.hobbslead{margin-top:8px}
+.fleetbar{margin-bottom:8px}
+.probadge{display:inline-block;padding:2px 7px;border-radius:999px;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#0b1220;font-size:10px;font-weight:800;letter-spacing:.04em;vertical-align:middle}
+.syncbadge{display:inline-block;padding:2px 7px;border-radius:999px;background:rgba(34,197,94,.18);color:#4ade80;border:1px solid rgba(34,197,94,.4);font-size:10px;font-weight:800;letter-spacing:.04em}
+
+/* Aviation Weather + Flight-Category Beacon + Daylight/EECT Pro */
+.wxpro-box{margin:10px 0;padding:12px;border-radius:12px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.55)}
+.wxpro-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.wxpro-titlewrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wxpro-search{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.wxpro-q{flex:1 1 150px;min-width:120px}
+.wxpro-main{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
+.wxpro-sky{display:flex;align-items:center;gap:10px}
+.wxpro-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px}
+.wxpro-metrics>div{padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(148,163,184,.18)}
+.wxpro-metrics>div.hi{border-color:rgba(245,158,11,.5);background:rgba(245,158,11,.12)}
+.wxpro-metrics span{display:block;font-size:11px;opacity:.75}
+.wxpro-metrics strong{font-size:13px}
+.wxpro-raw{margin-top:6px;padding:7px 9px;border-radius:8px;background:rgba(0,0,0,.28);font-size:12px;overflow-wrap:anywhere}
+.wxpro-raw code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;display:block;margin-top:3px;line-height:1.35}
+.wxpro-tag{display:inline-block;padding:1px 6px;border-radius:4px;background:rgba(56,189,248,.18);color:#7dd3fc;font-size:10px;font-weight:800;letter-spacing:.04em}
+.wxbeacon{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.05em}
+.wxbeacon-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.wxbeacon.vfr{background:rgba(34,197,94,.18);color:#4ade80;border:1px solid #22c55e;box-shadow:0 0 10px rgba(34,197,94,.35)}
+.wxbeacon.vfr .wxbeacon-dot{background:#22c55e}
+.wxbeacon.mvfr{background:rgba(59,130,246,.2);color:#60a5fa;border:1px solid #3b82f6;box-shadow:0 0 10px rgba(59,130,246,.35)}
+.wxbeacon.mvfr .wxbeacon-dot{background:#3b82f6}
+.wxbeacon.ifr{background:rgba(239,68,68,.2);color:#f87171;border:1px solid #ef4444;box-shadow:0 0 10px rgba(239,68,68,.35)}
+.wxbeacon.ifr .wxbeacon-dot{background:#ef4444}
+.wxbeacon.lifr{background:rgba(217,70,239,.22);color:#e879f9;border:1px solid #d946ef;box-shadow:0 0 10px rgba(217,70,239,.4)}
+.wxbeacon.lifr .wxbeacon-dot{background:#d946ef}
+
+.eectpro-card{margin:8px 0 10px;padding:10px 12px;border-radius:12px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.55)}
+.eectpro-card.tier-green{border-color:rgba(34,197,94,.45)}
+.eectpro-card.tier-yellow{border-color:rgba(245,158,11,.6)}
+.eectpro-card.tier-red{border-color:rgba(239,68,68,.75);background:rgba(127,29,29,.25)}
+.eectpro-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.eectpro-title{display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:13px}
+.eectpro-cd{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800}
+.eectpro-cd.green{background:rgba(34,197,94,.18);color:#4ade80}
+.eectpro-cd.yellow{background:rgba(245,158,11,.22);color:#fbbf24}
+.eectpro-cd.red{background:rgba(239,68,68,.25);color:#fca5a5}
+.eectpro-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+@media (max-width:460px){.eectpro-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.eectpro-cell{padding:5px 6px;border-radius:8px;background:rgba(255,255,255,.04);text-align:center}
+.eectpro-cell.hi{background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.4)}
+.eectpro-cell span{display:block;font-size:10px;opacity:.75;text-transform:uppercase}
+.eectpro-cell strong{font-size:13px}
+.eectpro-slider{margin-top:8px}
+.eectpro-slider label{display:flex;flex-direction:column;gap:4px;font-size:12px}
+.eectpro-slider input[type=range]{width:100%;accent-color:#f59e0b}
+
+/* Cockpit Glove-Friendly Smash Buttons & High-Contrast Freq Windows */
+.smashgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+@media (max-width:520px){.smashgrid{grid-template-columns:1fr}}
+.smashbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:16px 10px;border-radius:14px;border:2px solid transparent;color:#fff;cursor:pointer;font-weight:800;text-align:center;min-height:76px}
+.smashbtn .smashbig{font-size:15px;letter-spacing:.03em}
+.smashbtn small{font-size:11px;font-weight:500;opacity:.9}
+.smashbtn.ppos{background:linear-gradient(135deg,#0284c7,#0369a1);border-color:#38bdf8}
+.smashbtn.dip{background:linear-gradient(135deg,#0d9488,#0f766e);border-color:#2dd4bf}
+.smashbtn.drop{background:linear-gradient(135deg,#ea580c,#c2410c);border-color:#fb923c}
+.smashout{margin-top:10px;padding:10px;border-radius:10px;background:rgba(15,23,42,.7);border:1px solid rgba(56,189,248,.4)}
+.smash-coord{margin:4px 0;font-size:13px}
+.fflink{color:#38bdf8;font-weight:800;text-decoration:underline}
+
+/* Base Tab Bold Sub-tabs, Presence Pill, Aerial Satellite Map & Local Intel */
+.hsubpills-bold{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.hsubpills-bold .hsubpill{font-weight:800;padding:8px 12px;border-radius:10px;font-size:13px}
+.hpresence{padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.03em}
+.hpresence.live{background:rgba(34,197,94,.2);color:#4ade80;border:1px solid #22c55e}
+.hpresence.off{background:rgba(148,163,184,.2);color:#cbd5e1;border:1px solid #64748b}
+.hpresence.cleared{background:rgba(245,158,11,.2);color:#fbbf24;border:1px solid #f59e0b}
+.hroleedit{font-weight:800;font-size:13px;padding:3px 7px;border-radius:6px;border:1px solid rgba(148,163,184,.35);background:rgba(15,23,42,.5);color:inherit;width:160px}
+
+.bmap-toolbar{margin-bottom:8px}
+.bmap-toolrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.bmap-sel{padding:6px 8px;border-radius:8px;max-width:190px}
+.bmap-canvas{width:100%;height:420px;border-radius:14px;overflow:hidden;border:2px solid rgba(148,163,184,.3);background:#0f172a;position:relative;z-index:1}
+.bmap-pad-icon,.bmap-item-icon{background:none!important;border:none!important}
+.bmap-pad-pin{display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 2px 4px rgba(0,0,0,.85))}
+.bmap-pad-num{background:#0f172a;color:#fbbf24;border:1px solid #f59e0b;border-radius:6px;padding:0 5px;font-size:10px;font-weight:900;line-height:1.3;margin-bottom:-4px;z-index:2}
+.bmap-item-pin{display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 1px 3px rgba(0,0,0,.9))}
+.bmap-item-lbl{background:rgba(15,23,42,.88);color:#f8fafc;font-size:9.5px;font-weight:700;padding:1px 4px;border-radius:4px;white-space:nowrap;margin-top:1px}
+.bmap-padchips{display:flex;gap:8px;flex-wrap:wrap}
+.bmap-padchip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.6);color:inherit;cursor:pointer;text-align:left}
+.bmap-padchip span{display:flex;flex-direction:column;font-size:12px}
+.bmap-edhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.bmap-hazrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:13px}
+.bmap-offline{padding:16px;color:#e2e8f0}
+.bmap-offline-bar{font-weight:800;font-size:12px;margin-bottom:10px;color:#fbbf24}
+
+/* HMGB Welcome & Local Intel Message Board */
+.intel-whead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+.intel-wgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.intel-witem{padding:9px 11px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(148,163,184,.2)}
+.intel-witem.warn{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.08)}
+.intel-witem p{margin:4px 0 0;font-size:13px;line-height:1.4}
+.intel-notice{margin:4px 0 8px;padding:6px 10px;border-radius:8px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);font-size:12px;font-weight:600}
+.intel-comp-row{display:flex;gap:6px;flex-wrap:wrap}
+.intel-comp-row input{flex:1 1 180px}
+.intel-err{margin-top:6px;padding:6px 9px;border-radius:8px;background:rgba(239,68,68,.2);color:#fca5a5;font-size:12px;font-weight:700}
+.intel-feed{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.intel-post{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(148,163,184,.2)}
+.intel-post.pinned{border-color:rgba(245,158,11,.6);background:rgba(245,158,11,.08)}
+.intel-post-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.intel-tag{padding:2px 7px;border-radius:999px;font-size:10px;font-weight:800;background:rgba(56,189,248,.2);color:#7dd3fc}
+.intel-tag.tag-warning{background:rgba(239,68,68,.22);color:#fca5a5}
+.intel-pinbadge{padding:1px 6px;border-radius:4px;background:#f59e0b;color:#0b1220;font-size:10px;font-weight:900}
+.intel-author{font-weight:700}
+.intel-post-txt{margin:6px 0;font-size:13.5px;line-height:1.4}
+.intel-post-acts{display:flex;gap:10px}
+
+/* Duty Prompts, Manager Card, Hitch, Crew, 14-Day Timeline & Dev Sim */
+.dutyprompt{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;margin-bottom:10px;border-radius:10px;background:rgba(245,158,11,.18);border:1px solid #f59e0b;font-size:13px;font-weight:700}
+.mgrcard-grid,.hitchsum-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:8px 0}
+.mgrcard-grid>div,.hitchsum-grid>div{padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(148,163,184,.2)}
+.mgrcard-grid span,.hitchsum-grid span{display:block;font-size:11px;opacity:.75}
+.mgrcard-grid strong,.hitchsum-grid strong{font-size:13.5px}
+.hitch-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.hitch-badge{padding:3px 9px;border-radius:999px;background:rgba(56,189,248,.2);color:#7dd3fc;font-size:11.5px;font-weight:800}
+.crewlist{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.crewrow{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(148,163,184,.2)}
+.crewrole{padding:2px 6px;border-radius:6px;background:rgba(245,158,11,.18);color:#fbbf24;font-size:11px;font-weight:800}
+.crewrow-acts{display:flex;align-items:center;gap:6px}
+.crewdaypill{padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:800}
+.crewdaypill.duty{background:rgba(34,197,94,.2);color:#4ade80}
+.crewdaypill.off{background:rgba(148,163,184,.25);color:#cbd5e1}
+.crewdaypill.pending{background:rgba(245,158,11,.2);color:#fbbf24}
+
+.tl-shiphead{margin:10px 0 4px;font-size:13px;color:#fbbf24}
+.tl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tl-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.tl-table th,.tl-table td{padding:5px 4px;border:1px solid rgba(148,163,184,.2);text-align:center;white-space:nowrap}
+.tl-table th.today,.tl-cell.today{outline:2px solid #f59e0b}
+.tl-who{text-align:left!important;min-width:125px}
+.tl-who small{display:block;opacity:.75;font-size:10px}
+.tl-cell.duty{background:rgba(34,197,94,.26);color:#86efac;font-weight:800}
+.tl-cell.off{background:rgba(148,163,184,.2);color:#cbd5e1}
+.tl-cell.rolloff{background:rgba(239,68,68,.28);color:#fca5a5;font-weight:900}
+.tl-relief{text-align:left!important;font-size:11px}
+.tl-relief.warn{color:#fca5a5;font-weight:800}
+.tl-relief small{display:block;opacity:.85;font-size:10px}
+
+.devsimbar{position:sticky;top:0;z-index:60;background:linear-gradient(90deg,#1e1b4b,#312e81);border-bottom:2px solid #f59e0b;padding:6px 10px}
+.devsim-inner{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:980px;margin:0 auto}
+.devsim-tag{background:#f59e0b;color:#0b1220;font-weight:900;font-size:10px;padding:2px 6px;border-radius:4px}
+.devsim-pills{display:flex;gap:4px;flex-wrap:wrap;flex:1}
+.devsim-pill{padding:3px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;font-size:11px;font-weight:700;cursor:pointer}
+.devsim-pill.on{background:#22c55e;border-color:#22c55e;color:#052e16}
+.devsim-tier{padding:3px 8px;border-radius:6px;border:1px solid #fbbf24;background:transparent;color:#fbbf24;font-size:11px;font-weight:800;cursor:pointer}
+.devsim-tier.pro{background:#f59e0b;color:#0b1220}
+.devsim-clear{padding:3px 8px;border-radius:6px;border:1px solid rgba(248,113,113,.6);background:rgba(239,68,68,.2);color:#fca5a5;font-size:11px;font-weight:700;cursor:pointer}
+.devsim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.sbgpstip{margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(56,189,248,.12);border:1px solid rgba(56,189,248,.35);font-size:12px;line-height:1.4}
+.totreport-out{margin-top:8px;padding:10px;border-radius:8px;background:rgba(0,0,0,.35);font-size:12px;white-space:pre-wrap;overflow-x:auto}
+.exppreview{margin-top:8px;padding:9px 11px;border-radius:8px;background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.3);font-size:13px}
+
+/* Item 29: Native iPad Portrait, Landscape & Split-View / Slide-Over Responsive Support */
+@media (min-width:768px) and (max-width:1199px){
+  main{max-width:860px;margin:0 auto}
+  .bmap-canvas{height:480px}
+}
+@media (min-width:1200px){
+  main{max-width:980px;margin:0 auto}
+  .bmap-canvas{height:520px}
+}
+@media (max-width:420px){
+  /* iPad Split-View Slide-Over compact column */
+  .smashgrid{grid-template-columns:1fr}
+  .hsubpills-bold .hsubpill{padding:6px 9px;font-size:12px}
+}

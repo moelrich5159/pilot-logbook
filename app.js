@@ -1312,19 +1312,19 @@
     else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
     else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
     var n = state.entries.length;
-    $('headerSub').textContent = (navigator.onLine ? 'Online' : 'Offline') + ' · saved on this device · v36';
+    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.0';
   }
   function readSettingsForm() {
-    state.settings.sheetUrl = $('sSheetUrl').value.trim();
-    state.settings.scriptUrl = $('sScriptUrl').value.trim();
-    state.settings.token = $('sToken').value.trim();
-    state.settings.autoSync = $('sAutoSync').checked;
+    if ($('sSheetUrl')) state.settings.sheetUrl = $('sSheetUrl').value.trim();
+    if ($('sScriptUrl')) state.settings.scriptUrl = $('sScriptUrl').value.trim();
+    if ($('sToken')) state.settings.token = $('sToken').value.trim();
+    if ($('sAutoSync')) state.settings.autoSync = $('sAutoSync').checked;
   }
   function renderBackup() {
-    $('sSheetUrl').value = state.settings.sheetUrl || '';
-    $('sScriptUrl').value = state.settings.scriptUrl || '';
-    $('sToken').value = state.settings.token || '';
-    $('sAutoSync').checked = state.settings.autoSync !== false;
+    if ($('sSheetUrl')) $('sSheetUrl').value = state.settings.sheetUrl || '';
+    if ($('sScriptUrl')) $('sScriptUrl').value = state.settings.scriptUrl || '';
+    if ($('sToken')) $('sToken').value = state.settings.token || '';
+    if ($('sAutoSync')) $('sAutoSync').checked = state.settings.autoSync !== false;
     var open = $('openSheetBtn');
     if (/^https:\/\/docs\.google\.com\//.test(state.settings.sheetUrl || '')) { open.href = state.settings.sheetUrl; open.classList.remove('hidden'); }
     else open.classList.add('hidden');
@@ -1932,6 +1932,8 @@
     var now = Date.now();
     saveFlightTimer({ running: true, startTime: now, endTime: null });
     var f = fuelState();
+    f.frozenAt = 0;
+    if (f.start === '') saveFuel(f);
     if (f.start !== '') {
       f.startTime = now;
       if (f.checkTime && f.checkTime < now) { f.checkTime = 0; f.current = ''; }
@@ -1972,6 +1974,8 @@
     var stopped = !!t.startTime && !t.running && !!t.endTime && ts <= t.endTime;
     saveFlightTimer({ running: !stopped, startTime: ts, endTime: stopped ? t.endTime : null });
     var f = fuelState();
+    f.frozenAt = stopped ? (t.endTime || Date.now()) : 0;
+    if (f.start === '') saveFuel(f);
     if (f.start !== '') {
       f.startTime = ts;
       if (f.checkTime && f.checkTime < ts) { f.checkTime = 0; f.current = ''; }
@@ -1995,6 +1999,7 @@
     t.running = false;
     t.endTime = Date.now();
     saveFlightTimer(t);
+    freezeFuelClock(t.endTime);
     renderFlightTimer();
     if (typeof renderCockpitHud === 'function') renderCockpitHud();
     renderOpsPreviewSafe();
@@ -2003,6 +2008,7 @@
   function resumeFlightTimer() {
     var t = flightTimerState();
     if (!t.startTime) return;
+    thawFuelClock(Date.now());
     t.running = true;
     t.endTime = null;
     saveFlightTimer(t);
@@ -2011,6 +2017,7 @@
   }
   function resetFlightTimer(silent) {
     saveFlightTimer({ running: false, startTime: null, endTime: null });
+    freezeFuelClock(Date.now());
     if (typeof resetCockpitAlerts === 'function') resetCockpitAlerts(false);
     renderFlightTimer();
     if (typeof renderCockpitHud === 'function') renderCockpitHud();
@@ -2049,7 +2056,9 @@
       startTime: +f.startTime || 0,
       current: f.current === undefined || f.current === null ? '' : String(f.current),
       checkTime: +f.checkTime || 0,
-      rtbMin: f.rtbMin === undefined || f.rtbMin === null ? '' : String(f.rtbMin)
+      rtbMin: f.rtbMin === undefined || f.rtbMin === null ? '' : String(f.rtbMin),
+      // v36.7: when the live fuel clock was frozen on landing / shutdown (0 = not frozen).
+      frozenAt: +f.frozenAt || 0
     };
   }
   function saveFuel(f) { save(FUEL_LS.check, f); }
@@ -2058,9 +2067,51 @@
     var mins = Math.floor(hours * 60 + 1e-6);
     return Math.floor(mins / 60) + 'h ' + pad(mins % 60) + 'm';
   }
+  // v36.7: live fuel burn only runs while a flight is airborne (TAKEOFF pressed, flight timer running,
+  // not shut down). On the ground (before TAKEOFF, after SHUTDOWN / End Flight, after logging, or a fresh
+  // open with no active flight) the fuel clock is frozen, so parked time is never counted as fuel burned.
+  function fuelAirborne() {
+    var t = flightTimerState();
+    if (!t.startTime || !t.running) return false;
+    try { if (flowState().shutdown) return false; } catch (e) {}
+    return true;
+  }
+  // Moment the fuel clock is read at: now when airborne; otherwise the freeze stamp, the landing time,
+  // or (stale pre-v36.7 data with no active flight) the last fuel check.
+  function fuelClockNow(f) {
+    f = f || fuelState();
+    if (fuelAirborne()) return Date.now();
+    var at = f.frozenAt || 0;
+    if (!at) { var t = flightTimerState(); if (t.endTime && !t.running) at = t.endTime; }
+    if (!at) at = f.checkTime || f.startTime || Date.now();
+    if (f.checkTime && at < f.checkTime) at = f.checkTime;
+    if (f.startTime && at < f.startTime) at = f.startTime;
+    return at;
+  }
+  // Freeze the live fuel clock (SHUTDOWN / End Flight / Reset / logging a flight).
+  function freezeFuelClock(at) {
+    var f = fuelState();
+    if (f.frozenAt) return;
+    f.frozenAt = at || Date.now();
+    saveFuel(f);
+  }
+  // Resume a frozen fuel clock without counting time spent parked on the ground.
+  function thawFuelClock(now) {
+    now = now || Date.now();
+    var f = fuelState();
+    if (!f.startTime && !f.checkTime) return;
+    var at = fuelClockNow(f);
+    var gap = Math.max(0, now - at);
+    if (gap > 0) {
+      if (f.startTime) f.startTime += gap;
+      if (f.checkTime) f.checkTime += gap;
+    }
+    f.frozenAt = 0;
+    saveFuel(f);
+  }
   function elapsedMs(f) {
     f = f || fuelState();
-    return f.startTime ? Math.max(0, Date.now() - f.startTime) : 0;
+    return f.startTime ? Math.max(0, fuelClockNow(f) - f.startTime) : 0;
   }
   function timerElapsedMs() { return elapsedMs(); }
   function clockHM(ms) {
@@ -2088,7 +2139,8 @@
     out.reserve = rsv;
     out.floorGoverns = true;
     // Live countdown: subtract time passed since the last check.
-    var sinceCheckHrs = Math.max(0, Date.now() - f.checkTime) / 3600000;
+    var sinceCheckHrs = Math.max(0, fuelClockNow(f) - f.checkTime) / 3600000;
+    out.live = fuelAirborne();
     out.endure = cur / out.rate - sinceCheckHrs;
     out.toRes = (cur - out.reserve) / out.rate - sinceCheckHrs;
     out.ok = true;
@@ -2129,11 +2181,13 @@
     var f = c.f;
     var set = function (id, v) { $(id).textContent = v; };
     var badge = $('fbElapsedBadge');
+    var airborne = fuelAirborne();
     if (f.startTime) {
       var el = elapsedMs(f);
-      badge.textContent = 'Elapsed: ' + hm(el / 3600000) + ' \u00b7 since ' + clockHM(f.startTime);
-      badge.classList.add('live');
-    } else { badge.textContent = 'Not started'; badge.classList.remove('live'); }
+      badge.textContent = airborne ? ('Elapsed: ' + hm(el / 3600000) + ' \u00b7 since ' + clockHM(f.startTime))
+        : ('ON GROUND \u00b7 fuel clock frozen' + (el > 0 ? ' at ' + hm(el / 3600000) : ''));
+      badge.classList.toggle('live', airborne);
+    } else { badge.textContent = airborne ? 'Not started' : 'ON GROUND \u00b7 not airborne'; badge.classList.remove('live'); }
     var box = $('fbReserveBox');
     box.classList.remove('st-green', 'st-amber', 'st-red');
     if (!c.ok) {
@@ -2143,6 +2197,7 @@
       $('fbBurned').textContent = (!isNaN(c.burned) && f.checkTime) ? Math.round(c.burned).toLocaleString() + ' lbs' : '\u2014';
       $('fbCheckStamp').textContent = f.checkTime ? 'Checked ' + clockHM(f.checkTime) : '';
       $('fbMsg').textContent = c.msg;
+      $('fbMsg').classList.remove('warn');
       renderOpsPreviewSafe();
       return;
     }
@@ -2150,15 +2205,21 @@
     set('fbRateMin', 'lbs/hr \u00b7 ' + (Math.round(c.rate / 60 * 10) / 10).toFixed(1) + ' lbs/min');
     set('fbEndure', c.endure <= 0 ? '0h 00m' : hm(c.endure));
     set('fbToReserve', c.toRes <= 0 ? '0h 00m' : hm(c.toRes));
-    set('fbReserveNote', reserveLabelText() + ' \u00b7 live');
+    set('fbReserveNote', reserveLabelText() + (airborne ? ' \u00b7 live' : ' \u00b7 planned'));
     renderRtb(c);
-    if (c.toRes <= 0 || c.toRes < 10 / 60) box.classList.add('st-red');
+    if (!airborne) { /* v36.7: on the ground, planning numbers only, no red/amber fuel warning */ }
+    else if (c.toRes <= 0 || c.toRes < 10 / 60) box.classList.add('st-red');
     else if (c.toRes < 0.5) box.classList.add('st-amber');
     else box.classList.add('st-green');
     $('fbBurned').textContent = Math.round(c.burned).toLocaleString() + ' lbs in ' + Math.round(c.mins) + 'm';
     $('fbCheckStamp').textContent = 'Checked ' + clockHM(f.checkTime);
-    $('fbMsg').textContent = c.toRes <= 0 ? 'AT OR BELOW RESERVE FUEL.' : (c.msg || '');
-    $('fbMsg').classList.toggle('warn', c.toRes <= 0);
+    if (!airborne) {
+      $('fbMsg').textContent = 'ON GROUND \u00b7 Planned endurance ' + (c.toRes <= 0 ? '0h 00m' : hm(c.toRes)) + ' to ' + reserveLabelText() + ' \u2014 live burn starts on TAKEOFF';
+      $('fbMsg').classList.remove('warn');
+    } else {
+      $('fbMsg').textContent = c.toRes <= 0 ? 'AT OR BELOW RESERVE FUEL.' : (c.msg || '');
+      $('fbMsg').classList.toggle('warn', c.toRes <= 0);
+    }
     if (typeof renderCockpitHud === 'function') renderCockpitHud();
     if (typeof checkCockpitAlerts === 'function') checkCockpitAlerts();
     renderOpsPreviewSafe();
@@ -2249,6 +2310,8 @@
   }
   // Pure RTB math from a fuelCalc() result (exposed on window.HLog for checks).
   function rtbCalc(c, now) {
+    // v36.7: on the ground, read the fuel clock at the frozen moment, not wall-clock now.
+    if (!now && !fuelAirborne()) now = fuelClockNow(c.f);
     now = now || Date.now();
     var f = c.f;
     var out = { ready: false, rtbSet: f.rtbMin !== '' };
@@ -2282,6 +2345,7 @@
   function renderRtb(c) {
     if (!$('rtbStrip')) return;
     var r = rtbCalc(c);
+    var ground = !fuelAirborne();
     var tag = $('fbReserveTag');
     var box = $('fbStationBox');
     box.classList.remove('st-green', 'st-amber', 'st-red');
@@ -2292,9 +2356,12 @@
       $('fbBingoNote').textContent = c.ok && !r.rtbSet ? 'set RTB time' : 'lbs';
       $('fbStation').textContent = '\u2014';
       $('fbStationNote').textContent = 'time left';
-      if (r.reserveOnly) {
+      if (r.reserveOnly && ground) {
+        $('fbBugOut').textContent = stationFmt(r.timeOnStationMin);
+        $('fbBugOutNote').textContent = 'planned · to ' + reserveLbs().toLocaleString() + ' lbs';
+      } else if (r.reserveOnly) {
         $('fbBugOut').textContent = clockHM(r.bugOutTs);
-        $('fbBugOutNote').textContent = r.timeOnStationMin <= 0 ? 'AT ' + reserveLbs().toLocaleString() + ' lbs' : 'LCL \u00b7 to ' + reserveLbs().toLocaleString() + ' lbs';
+        $('fbBugOutNote').textContent = ground ? ('planned \u00b7 to ' + reserveLbs().toLocaleString() + ' lbs') : (r.timeOnStationMin <= 0 ? 'AT ' + reserveLbs().toLocaleString() + ' lbs' : 'LCL \u00b7 to ' + reserveLbs().toLocaleString() + ' lbs');
       } else {
       $('fbBugOut').textContent = '\u2014';
       $('fbBugOutNote').textContent = 'LCL';
@@ -2304,17 +2371,26 @@
     $('fbBingo').textContent = r.bingoFuelLbs.toLocaleString();
     $('fbBingoNote').textContent = 'lbs \u00b7 RTB ' + r.rtbFuelLbs.toLocaleString() + ' + rsv ' + r.effectiveReserveLbs.toLocaleString();
     var bingo = r.timeOnStationMin <= 0;
-    if (bingo) {
+    if (bingo && !ground) {
       $('fbStation').innerHTML = 'BINGO<br>NOW';
       box.classList.add('st-red');
       $('fbBingoBox').classList.add('bingo-now');
       $('fbStationNote').textContent = 'turn for base';
+    } else if (ground) {
+      $('fbStation').textContent = stationFmt(r.timeOnStationMin);
+      $('fbStationNote').textContent = 'planned';
     } else {
       $('fbStation').textContent = stationFmt(r.timeOnStationMin);
       if (r.timeOnStationMin <= 5) box.classList.add('st-red');
       else if (r.timeOnStationMin <= 20) box.classList.add('st-amber');
       else box.classList.add('st-green');
       $('fbStationNote').textContent = 'time left';
+    }
+    if (ground) {
+      // v36.7: on the ground show planned time on station, not a clock time anchored to a frozen moment.
+      $('fbBugOut').textContent = stationFmt(r.timeOnStationMin);
+      $('fbBugOutNote').textContent = 'planned · live on TAKEOFF';
+      return;
     }
     var d = new Date(r.bugOutTs);
     $('fbBugOut').textContent = clockHM(r.bugOutTs);
@@ -3712,22 +3788,22 @@
 
     $('printBtn').addEventListener('click', function () { buildPrint(); window.print(); });
 
-    $('saveSettingsBtn').addEventListener('click', function () { connectNotice = null; readSettingsForm(); persistSettings(); renderBackup(); toast('Settings saved on this device'); });
-    $('showTokenBtn').addEventListener('click', function () {
-      var i = $('sToken'); var show = i.type === 'password'; i.type = show ? 'text' : 'password'; this.textContent = show ? 'Hide' : 'Show';
+    if ($('saveSettingsBtn')) $('saveSettingsBtn').addEventListener('click', function () { connectNotice = null; readSettingsForm(); persistSettings(); renderBackup(); toast('Settings saved on this device'); });
+    if ($('showTokenBtn')) $('showTokenBtn').addEventListener('click', function () {
+      var i = $('sToken'); if (!i) return; var show = i.type === 'password'; i.type = show ? 'text' : 'password'; this.textContent = show ? 'Hide' : 'Show';
     });
-    $('genTokenBtn').addEventListener('click', function () {
+    if ($('genTokenBtn')) $('genTokenBtn').addEventListener('click', function () {
       var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
       var a = new Uint8Array(20); crypto.getRandomValues(a);
       var s = ''; for (var i = 0; i < a.length; i++) s += chars[a[i] % chars.length];
-      $('sToken').value = s; $('sToken').type = 'text'; $('showTokenBtn').textContent = 'Hide';
-      toast('Passphrase generated — use the same one in the Apps Script');
+      if ($('sToken')) { $('sToken').value = s; $('sToken').type = 'text'; } if ($('showTokenBtn')) $('showTokenBtn').textContent = 'Hide';
+      toast('Passphrase generated');
     });
-    $('sAutoSync').addEventListener('change', function () { readSettingsForm(); persistSettings(); });
-    $('testConnBtn').addEventListener('click', function () { connectNotice = null; testConnection(); });
-    $('syncNowBtn').addEventListener('click', function () { connectNotice = null; syncPending(false); });
-    $('pullBtn').addEventListener('click', function () { connectNotice = null; pullFromSheet(); });
-    $('copyScriptBtn').addEventListener('click', copyScript);
+    if ($('sAutoSync')) $('sAutoSync').addEventListener('change', function () { readSettingsForm(); persistSettings(); });
+    if ($('testConnBtn')) $('testConnBtn').addEventListener('click', function () { connectNotice = null; testConnection(); });
+    if ($('syncNowBtn')) $('syncNowBtn').addEventListener('click', function () { connectNotice = null; syncPending(false); });
+    if ($('pullBtn')) $('pullBtn').addEventListener('click', function () { connectNotice = null; pullFromSheet(); });
+    if ($('copyScriptBtn')) $('copyScriptBtn').addEventListener('click', copyScript);
     $('exportCsvBtn').addEventListener('click', exportCsv);
     $('exportJsonBtn').addEventListener('click', exportJson);
     $('importFile').addEventListener('change', onImportFile);
@@ -3900,6 +3976,7 @@
       }
     }
     f.startTime = newStart;
+    f.frozenAt = 0;
     saveFlightTimer({ running: true, startTime: newStart, endTime: null });
     saveFuel(f);
     if (deltaMs && typeof shiftCockpitAlarmBy === 'function') shiftCockpitAlarmBy(deltaMs);
@@ -4548,7 +4625,7 @@
     var c = fuelCalc();
     var r = rtbCalc(c);
     var st = alertState();
-    if (r.ready) {
+    if (r.ready && fuelAirborne()) {
       var minsLeft = r.timeOnStationMin;
       if (minsLeft > 11 && (st.bug10 || st.bug5 || st.bug0)) {
         st = { bug10: false, bug5: false, bug0: false };
@@ -4599,7 +4676,8 @@
     var t = flightTimerState();
     var al = cockpitAlarmState();
     var alarmActive = !!(al && !al.fired);
-    var show = (state.view === 'fuel') || (state.view === 'gps' && (t.running || alarmActive));
+    var airborne = fuelAirborne();
+    var show = (airborne || alarmActive) && (state.view === 'fuel' || state.view === 'cockpit' || state.view === 'gps');
     hud.classList.toggle('hidden', !show);
     renderFireStrip(show);
     renderMatocLimit();
@@ -4629,11 +4707,19 @@
       cd.textContent = '';
       cd.classList.add('hidden');
     } else {
-      $('hudBugOutVal').textContent = clockHM(r.bugOutTs) + ' LCL';
+      $('hudBugOutVal').textContent = fuelAirborne() ? (clockHM(r.bugOutTs) + ' LCL') : ('Planned ' + stationFmt(r.timeOnStationMin));
       cd.classList.remove('hidden');
-      if (r.timeOnStationMin <= 0) {
+      var trigEl = $('hudTriggerBadge');
+      var disBtn = $('hudRtbDismissBtn');
+      if (trigEl) trigEl.classList.add('hidden');
+      if (disBtn) disBtn.classList.add('hidden');
+      if (!fuelAirborne()) {
+        cd.textContent = 'ON GROUND \u00b7 planned ' + stationFmt(r.timeOnStationMin) + (r.reserveOnly ? ' to ' + reserveLbs().toLocaleString() + ' lbs' : '');
+      } else if (r.timeOnStationMin <= 0) {
         cd.textContent = 'RTB NOW!';
         hud.classList.add('hud-red');
+        if (trigEl) { trigEl.textContent = 'FUEL RESERVE'; trigEl.classList.remove('hidden'); }
+        if (disBtn) disBtn.classList.remove('hidden');
       } else {
         cd.textContent = stationFmt(r.timeOnStationMin) + (r.reserveOnly ? ' to ' + reserveLbs().toLocaleString() + ' lbs' : ' left');
         if (r.timeOnStationMin <= 10) hud.classList.add('hud-amber');
@@ -4857,12 +4943,29 @@
     function ok(pos) { if (finished) return; finished = true; onOk(pos); }
     function fail(err) { if (finished) return; finished = true; onFail(err || { code: 2 }); }
     function stage2(firstErr) {
+      // v37.0 iOS Safari/PWA watchPosition warmup fallback when getCurrentPosition stalls/times out
+      var wid = null;
+      var wTimer = null;
+      function stopWatch() {
+        if (wid !== null) { try { navigator.geolocation.clearWatch(wid); } catch (e) {} wid = null; }
+        if (wTimer) { clearTimeout(wTimer); wTimer = null; }
+      }
       try {
-        navigator.geolocation.getCurrentPosition(ok, function (err2) {
-          // Keep the first error's code if the coarse attempt gives nothing useful.
+        wid = navigator.geolocation.watchPosition(function (pos) {
+          stopWatch();
+          ok(pos);
+        }, function (err2) {
+          stopWatch();
           fail(err2 && err2.code ? err2 : firstErr);
-        }, GPS_STAGE2);
-      } catch (e) { fail(firstErr); }
+        }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+        wTimer = setTimeout(function () {
+          stopWatch();
+          fail(firstErr || { code: 3 });
+        }, 10500);
+      } catch (e) {
+        stopWatch();
+        fail(firstErr || { code: 2 });
+      }
     }
     function stage1() {
       try {
@@ -5189,10 +5292,20 @@
     $('icaoModalTitle').textContent = titles[target] || 'Pick Airport';
     $('icaoSearch').value = '';
     $('icaoHint').classList.add('hidden');
+    icaoPick._scrollY = window.scrollY || 0;
+    if (!icaoPick.gps) {
+      icaoPick.gps = load(LAST_FIX_LS, null) || { lat: 45.1222, lon: -113.882 };
+    }
     $('icaoModal').classList.remove('hidden');
     renderIcaoList();
   }
-  function closeIcaoPicker() { $('icaoModal').classList.add('hidden'); }
+  function closeIcaoPicker() {
+    $('icaoModal').classList.add('hidden');
+    if (typeof icaoPick._scrollY === 'number') {
+      var y = icaoPick._scrollY;
+      setTimeout(function () { window.scrollTo(0, y); }, 10);
+    }
+  }
   function srcBadgeText(a) { return !a ? 'ICAO' : (a.src === 'LID' ? 'FAA LID' : (a.src === 'HB' ? 'USFS Helibase' : 'ICAO')); }
   function srcBadgeHtml(a) {
     var t = srcBadgeText(a);
@@ -5405,7 +5518,7 @@
     var haveCheck = !!f.checkTime && !isNaN(c.cur) && !isNaN(c.start);
     // Burn rate unknown yet (e.g. under a minute since Start Fuel): still add the fuel; live burn resumes once a rate is known.
     if (!haveCheck || c.cur > c.start) return { add: add, updated: false };
-    var live = Math.max(0, c.cur - (c.ok ? (Math.max(0, Date.now() - f.checkTime) / 3600000) * c.rate : 0));
+    var live = Math.max(0, c.cur - (c.ok ? (Math.max(0, fuelClockNow(f) - f.checkTime) / 3600000) * c.rate : 0));
     var next = Math.round(live + add);
     f.start = String(Math.round(c.start + add));
     f.current = String(next);
@@ -5441,6 +5554,7 @@
       t.running = false; t.endTime = Date.now();
       saveFlightTimer(t);
     }
+    freezeFuelClock((t.endTime && !t.running) ? t.endTime : Date.now());
     renderFlightTimer();
     if (typeof renderCockpitHud === 'function') renderCockpitHud();
     renderOpsPreviewSafe();
@@ -5582,7 +5696,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-icao-target]'), function (b) {
       b.addEventListener('click', function () { openIcaoPicker(b.dataset.icaoTarget); });
     });
-    $('newHitchBtn').addEventListener('click', newHitch);
+    if ($('newHitchBtn')) $('newHitchBtn').addEventListener('click', newHitch);
     $('icaoNewHitchBtn').addEventListener('click', newHitch);
     $('icaoCloseBtn').addEventListener('click', function () {
       if (icaoPick.target === 'route' && icaoPick.stage === 'arr' && icaoPick.dep) applyRouteToForm(icaoPick.dep, '');
@@ -6405,13 +6519,13 @@
     var keepAircraft = $('dutyAircraft') ? $('dutyAircraft').value : '';
     var keepHitch = $('dutyHitch') ? $('dutyHitch').value : '';
     var html = '';
-    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v36.1</span></div>';
+    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.0</span></div>';
 
     if (!act) {
       html += '<div class="card dutycard" id="dutyStartCard"><h3 class="cardtitle">Start Duty Day</h3>' +
         '<p class="muted small">Role for this duty day: <b>' + role + '</b>. Pick PIC or SIC above.</p>' +
         '<label class="field"><span>Aircraft / Tail</span><input type="text" id="dutyAircraft" maxlength="24" placeholder="e.g. N123BH" autocomplete="off"></label>' +
-        '<label class="field"><span>Hitch / Base</span><input type="text" id="dutyHitch" maxlength="40" placeholder="e.g. Helibase / hitch name" autocomplete="off"></label>' +
+        '<label class="field"><span>Incident / Base / Hitch</span><input type="text" id="dutyHitch" maxlength="40" placeholder="e.g. Salmon Helibase / KSMN" autocomplete="off"></label>' +
         dutyStatusHtml(dutyStatusPick) +
         '<button type="button" class="btn primary dutybig" id="dutyStartNowBtn">START DUTY DAY — NOW</button>' +
         '<button type="button" class="btn dutybig" id="dutyCustomToggleBtn">Custom start time</button>' +
@@ -6455,9 +6569,8 @@
           '<button type="button" class="btn primary dutybig" data-dutynext="flight">PRE-FLIGHT DONE → FLIGHT OPS</button></div>';
       } else if (act.stage === 'flight') {
         html += '<div class="card dutycard" id="dutyFlightCard"><h3 class="cardtitle">Flight Ops</h3>' +
-          '<p class="muted small">customizable fuel reserve check ticker, Hot Refuel vs Shutdown, 4.0 hr / 2-cycle MATOC heads-up, GPS nearest airport / helibase / LZ, auto routes, Mountain time and External Load auto-log all stay on Flight Ops.</p>' +
-          '<button type="button" class="btn primary dutybig" data-dutygo="fuel">OPEN FLIGHT OPS</button>' +
-          '<button type="button" class="btn dutybig" data-dutynext="post">FLIGHT OPS DONE → POST-FLIGHT</button></div>';
+          '<button type="button" class="btn primary dutybig" data-dutygo="fuel">Go to Flight Ops</button>' +
+          '<button type="button" class="btn dutybig" data-dutynext="post">Next: Post-Flight</button></div>';
       } else if (act.stage === 'post') {
         html += '<div class="card dutycard" id="dutyPostCard"><h3 class="cardtitle">Post-Flight</h3><div class="dutytoggles">' +
           POST_ITEMS.map(function (b) {
@@ -6466,7 +6579,7 @@
           '<label class="field"><span>Snags</span><input type="text" id="dutySnags" maxlength="200" value="' + esc(act.snags) + '" placeholder="Snags / maintenance"></label>' +
           '<label class="field"><span>Fuel / notes</span><textarea id="dutyPostNotes" rows="2" maxlength="400" placeholder="Fuel, notes">' + esc(act.postNotes) + '</textarea></label>' +
           '<button type="button" class="btn" data-dutygo="history">Review Logbook</button>' +
-          '<button type="button" class="btn primary dutybig" data-dutynext="end">POST-FLIGHT DONE → END DUTY</button></div>';
+          '<button type="button" class="btn primary dutybig dutyendbtn" id="dutyEndNowBtn">END DUTY DAY</button></div>';
       } else {
         html += '<div class="card dutycard" id="dutyEndCard"><h3 class="cardtitle">End Duty Day</h3>' +
           '<p class="muted small">Ends duty now and calculates the 10.0 hr rest and the manager readout.</p>' +
@@ -6477,15 +6590,25 @@
     }
 
     var M = matocB24(role);
-    html += '<div class="card dutycard"><div class="limtop"><h3 class="cardtitle" style="margin:0">USFS MATOC B.24 · ' + role + '</h3><span class="limstat ' + M.worst + '" id="dutyOverall">' + (M.worst === 'red' ? 'LIMIT EXCEEDED' : (M.worst === 'amber' ? 'WARNING' : 'COMPLIANT')) + '</span></div></div>';
+    html += '<div class="card dutycard"><div class="limtop"><h3 class="cardtitle" style="margin:0">USFS MATOC B.24 · ' + role + '</h3><span class="limstat ' + M.worst + '" id="dutyOverall">' + (M.worst === 'red' ? 'LIMIT EXCEEDED' : (M.worst === 'amber' ? 'APPROACHING LIMIT' : 'HOURS & DUTY OK')) + '</span></div></div>';
     html += '<div id="dutyMatocCards">' + matocCardsHtml(M, 'dutyRule_') + '</div>';
 
     var done = s.days.filter(function (d) { return d.end; }).sort(function (a, b) { return b.end - a.end; });
     if (done.length) {
       var last = done[0];
-      html += '<div class="card dutycard" id="dutyReadoutCard"><h3 class="cardtitle">Manager Readout · last duty day</h3>' +
-        '<pre class="dutyreadout" id="dutyReadoutText">' + esc(dutyReadout(last)) + '</pre>' +
-        '<button type="button" class="btn primary dutybig" id="dutyCopyBtn">COPY FOR AVIATION MANAGER / CHIEF PILOT</button>' +
+      var lastHrs = hrsBetween(last.start, last.end);
+      var restEnd = last.end + 10 * 3600000;
+      html += '<div class="card dutycard" id="dutyReadoutCard"><h3 class="cardtitle">Manager Readout &middot; Last Duty Day</h3>' +
+        '<div class="mgrcard-grid">' +
+          '<div><span>Role</span><strong>' + esc(last.role) + '</strong></div>' +
+          '<div><span>Aircraft / Base</span><strong>' + esc(last.aircraft || '\u2014') + (last.hitch ? ' · ' + esc(last.hitch) : '') + '</strong></div>' +
+          '<div><span>Duty Window</span><strong>' + esc(localStamp(last.start)) + ' &rarr; ' + esc(localHM(last.end)) + '</strong></div>' +
+          '<div><span>Duty Length</span><strong>' + fmtHrs(lastHrs) + ' hr</strong></div>' +
+          '<div><span>10-Hr Rest Ends</span><strong>' + esc(localStamp(restEnd)) + '</strong></div>' +
+          '<div><span>MATOC Status</span><strong>' + (M.worst === 'red' ? 'LIMIT EXCEEDED' : (M.worst === 'amber' ? 'APPROACHING LIMIT' : 'HOURS & DUTY OK')) + '</strong></div>' +
+        '</div>' +
+        '<pre class="dutyreadout hidden" id="dutyReadoutText">' + esc(dutyReadout(last)) + '</pre>' +
+        '<button type="button" class="btn primary dutybig" id="dutyCopyBtn">Copy / Send to Manager</button>' +
         '<div class="dutycopystatus muted small" id="dutyCopyStatus"></div></div>';
       html += '<div class="card dutycard"><h3 class="cardtitle">Duty Day History</h3><div class="dutyhist">' +
         done.slice(0, 14).map(function (d) {
@@ -6506,6 +6629,18 @@
     if (cai && !cai.value) {
       var n = new Date();
       cai.value = n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()) + 'T' + pad(n.getHours()) + ':' + pad(n.getMinutes());
+    }
+    var pb = $('dutyPromptBanner');
+    if (pb) {
+      if (act && (Date.now() - act.start >= 12 * 3600000 || new Date(act.start).toDateString() !== new Date().toDateString())) {
+        pb.innerHTML = '<span>Active duty day is over 12 hrs or from yesterday. Did you end your duty day?</span><button type="button" class="btn small primary" id="dutyPromptEndBtn">End Duty Day</button>';
+        pb.classList.remove('hidden');
+      } else {
+        pb.classList.add('hidden');
+      }
+    }
+    if (window.FireBugCrew && typeof window.FireBugCrew.renderDutyCrewSection === 'function') {
+      window.FireBugCrew.renderDutyCrewSection();
     }
   }
 
@@ -6879,7 +7014,7 @@
   var solarTimer = null;
 
   function solarNow() { return solarTestNow !== null ? solarTestNow : Date.now(); }
-  function rtbBufferMin() { var v = int(load(EECT_BUF_LS, 30)); return (v === 15 || v === 30 || v === 45) ? v : 30; }
+  function rtbBufferMin() { var v = int(load(EECT_BUF_LS, 30)); return (v >= 5 && v <= 90) ? v : 30; }
   function setRtbBufferMin(v) { v = int(v); if (v === 15 || v === 30 || v === 45) save(EECT_BUF_LS, v); renderSolar(); }
 
   function solarGpsFix() {
@@ -7074,5 +7209,228 @@
     };
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+
+  // ======================= v37.0 Enhancements Wiring =======================
+  function initV37() {
+    window.HLog = window.HLog || {};
+    window.HLog.showView = showView;
+    window.HLog.getOneShotGps = function (onOk, onErr) {
+      if (typeof requestPilotGps === 'function') requestPilotGps(onOk, onErr, true);
+      else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(onOk, onErr, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+    };
+    window.HLog.renderSolar = function () { if (typeof renderSolar === 'function') renderSolar(); };
+
+    var rtbDis = $('hudRtbDismissBtn');
+    if (rtbDis) {
+      rtbDis.addEventListener('click', function () {
+        var hud = $('cockpitHud');
+        if (hud) hud.classList.remove('hud-red');
+        rtbDis.classList.add('hidden');
+        if ($('hudTriggerBadge')) $('hudTriggerBadge').classList.add('hidden');
+        toast('RTB alert acknowledged');
+      });
+    }
+
+    var fleetSel = $('fFleetSelect');
+    if (fleetSel && window.FireBugCrew && window.FireBugCrew.COMPANY_FLEET) {
+      window.FireBugCrew.COMPANY_FLEET.forEach(function (ac, idx) {
+        var opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = ac.tail + ' · ' + ac.variant + ' (' + ac.company + ')';
+        fleetSel.appendChild(opt);
+      });
+      fleetSel.addEventListener('change', function () {
+        var i = parseInt(this.value, 10);
+        if (!isFinite(i)) return;
+        var ac = window.FireBugCrew.COMPANY_FLEET[i];
+        if (!ac) return;
+        if ($('fTail')) {
+          var exists = Array.prototype.some.call($('fTail').options, function (o) { return o.value === ac.tail; });
+          if (!exists) { var o = document.createElement('option'); o.value = ac.tail; o.textContent = ac.tail; $('fTail').appendChild(o); }
+          $('fTail').value = ac.tail;
+        }
+        if ($('fType')) {
+          var tExists = Array.prototype.some.call($('fType').options, function (o) { return o.value === ac.variant; });
+          if (!tExists) { var ot = document.createElement('option'); ot.value = ac.variant; ot.textContent = ac.variant; $('fType').appendChild(ot); }
+          $('fType').value = ac.variant;
+        }
+        if ($('fHobbsStart')) $('fHobbsStart').value = String(ac.lastHobbs);
+        if ($('fbReserveSetInput')) $('fbReserveSetInput').value = String(ac.reserveLbs);
+        toast('Loaded ' + ac.tail + ' (' + ac.variant + ') · Hobbs ' + ac.lastHobbs);
+      });
+    }
+
+    var fTot = $('fTotal');
+    if (fTot) {
+      fTot.addEventListener('input', function () {
+        var v = parseFloat(this.value);
+        if (!isFinite(v) || v <= 0) return;
+        var role = (window.FireBugCrew && window.FireBugCrew.activeRole) ? window.FireBugCrew.activeRole() : (dutyRoleView || 'PIC');
+        if (role === 'SIC') {
+          if ($('fSic') && !$('fSic').value) $('fSic').value = v.toFixed(1);
+        } else {
+          if ($('fPic') && !$('fPic').value) $('fPic').value = v.toFixed(1);
+        }
+      });
+    }
+
+    var preBar = $('preSummaryBar');
+    if (preBar) {
+      preBar.addEventListener('click', function () {
+        preChecklistExpanded = true;
+        renderChecklist();
+      });
+    }
+
+    function fmtDdm(deg, posHem, negHem) {
+      var h = deg >= 0 ? posHem : negHem;
+      var a = Math.abs(deg);
+      var d = Math.floor(a);
+      var m = (a - d) * 60;
+      return h + d + '\u00b0 ' + m.toFixed(2) + "'";
+    }
+    function fmtDms(deg, posHem, negHem) {
+      var h = deg >= 0 ? posHem : negHem;
+      var a = Math.abs(deg);
+      var d = Math.floor(a);
+      var mf = (a - d) * 60;
+      var m = Math.floor(mf);
+      var s = ((mf - m) * 60).toFixed(1);
+      return h + d + '\u00b0 ' + m + "' " + s + '"';
+    }
+    function stampPosition(kind) {
+      var out = $('smashPposOut');
+      if (out) { out.innerHTML = 'Acquiring 1-shot GPS fix\u2026'; out.classList.remove('hidden'); }
+      var done = function (lat, lon, simulated) {
+        var garmin = fmtDdm(lat, 'N', 'S') + ' ' + fmtDdm(lon, 'E', 'W');
+        var ffCoord = lat.toFixed(4) + '/' + lon.toFixed(4);
+        var ffUrl = 'foreflightmobile://maps/search?q=' + encodeURIComponent(ffCoord);
+        var dms = fmtDms(lat, 'N', 'S') + ' ' + fmtDms(lon, 'E', 'W');
+        var ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (out) {
+          out.innerHTML = '<div class="smash-res">' +
+            '<div><strong>' + esc(kind) + '</strong> <span class="muted small">' + esc(ts) + (simulated ? ' (Base Fallback)' : ' (GPS)') + '</span></div>' +
+            '<div class="smash-coord"><span>Garmin DDM:</span> <code>' + esc(garmin) + '</code></div>' +
+            '<div class="smash-coord"><span>ForeFlight:</span> <a class="fflink" href="' + esc(ffUrl) + '">' + esc(ffCoord) + '</a> ' +
+            '<button type="button" class="btn small smash-copy" data-copy="' + esc(ffCoord) + '">Copy</button></div>' +
+            '<div class="muted small">DMS: ' + esc(dms) + '</div>' +
+          '</div>';
+          out.classList.remove('hidden');
+        }
+        var q = load('hlog.cockpit.sync.v37', []);
+        q.unshift({ kind: kind, lat: lat, lon: lon, garmin: garmin, ff: ffCoord, ts: new Date().toISOString() });
+        save('hlog.cockpit.sync.v37', q.slice(0, 50));
+      };
+      window.HLog.getOneShotGps(function (pos) {
+        done(pos.coords.latitude, pos.coords.longitude, false);
+      }, function () {
+        var fix = load(LAST_FIX_LS, null) || { lat: 45.1222, lon: -113.882 };
+        done(fix.lat, fix.lon, true);
+      });
+    }
+    if ($('smashPposBtn')) $('smashPposBtn').addEventListener('click', function () { stampPosition('PRESENT POSITION (P-POS)'); });
+    if ($('smashDipBtn')) $('smashDipBtn').addEventListener('click', function () {
+      if ($('dipPlus')) $('dipPlus').click();
+      stampPosition('+1 DIP SITE');
+    });
+    if ($('smashDropBtn')) $('smashDropBtn').addEventListener('click', function () {
+      if ($('dropPlus')) $('dropPlus').click();
+      stampPosition('+1 DROP SITE');
+    });
+
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target.closest ? ev.target.closest('[data-rep-period]') : null;
+      if (btn) {
+        var per = btn.dataset.repPeriod;
+        var entries = state.entries || [];
+        var cutoff = null;
+        if (per !== 'career') {
+          var d = new Date(); d.setDate(d.getDate() - parseInt(per, 10));
+          cutoff = d.toISOString().slice(0, 10);
+        }
+        var filtered = cutoff ? entries.filter(function (e) { return e.date >= cutoff; }) : entries;
+        var tot = 0, pic = 0, sic = 0, xc = 0, mtn = 0, ext = 0, byType = {};
+        filtered.forEach(function (e) {
+          var t = +e.total || 0;
+          tot += t; pic += +e.pic || 0; sic += +e.sic || 0; xc += +e.xc || 0;
+          mtn += +e.mountainHrs || 0; ext += +e.externalLoadHrs || 0;
+          var tp = e.type || 'Helicopter';
+          byType[tp] = (byType[tp] || 0) + t;
+        });
+        var label = per === 'career' ? 'CAREER TOTALS' : ('LAST ' + per + ' DAYS');
+        var lines = [
+          'FIRE BUG FLIGHT EXPERIENCE REPORT — ' + label,
+          'Generated: ' + new Date().toLocaleDateString(),
+          'Entries: ' + filtered.length,
+          'Total Flight Time: ' + tot.toFixed(1) + ' hr',
+          'PIC: ' + pic.toFixed(1) + ' hr | SIC: ' + sic.toFixed(1) + ' hr | XC: ' + xc.toFixed(1) + ' hr',
+          'Mountain: ' + mtn.toFixed(1) + ' hr | External Load: ' + ext.toFixed(1) + ' hr',
+          'By Aircraft Type:'
+        ];
+        Object.keys(byType).sort().forEach(function (k) { lines.push('  - ' + k + ': ' + byType[k].toFixed(1) + ' hr'); });
+        var out = $('totReportOut');
+        if (out) { out.textContent = lines.join('\n'); out.classList.remove('hidden'); }
+        if ($('totReportCopyBtn')) $('totReportCopyBtn').classList.remove('hidden');
+        return;
+      }
+      if (ev.target && ev.target.id === 'totReportCopyBtn') {
+        var o = $('totReportOut');
+        if (o && navigator.clipboard) navigator.clipboard.writeText(o.textContent).catch(function () {});
+        toast('Experience report copied');
+        return;
+      }
+      if (ev.target && ev.target.classList && ev.target.classList.contains('smash-copy')) {
+        var c = ev.target.dataset.copy || '';
+        if (c && navigator.clipboard) navigator.clipboard.writeText(c).catch(function () {});
+        toast('Copied ' + c);
+        return;
+      }
+      if (ev.target && ev.target.id === 'dutyPromptEndBtn') {
+        endDutyDay(Date.now());
+        return;
+      }
+      var expBtn = ev.target.closest ? ev.target.closest('[data-exprange]') : null;
+      if (expBtn) {
+        var r = expBtn.dataset.exprange;
+        var today = new Date().toISOString().slice(0, 10);
+        var from = '';
+        if (r === 'all') from = '';
+        else if (r === 'hitch') {
+          var dH = new Date(); dH.setDate(dH.getDate() - 14); from = dH.toISOString().slice(0, 10);
+        } else {
+          var dN = new Date(); dN.setDate(dN.getDate() - parseInt(r, 10)); from = dN.toISOString().slice(0, 10);
+        }
+        if ($('expFromDate')) $('expFromDate').value = from;
+        if ($('expToDate')) $('expToDate').value = today;
+        updateExportPreview();
+        return;
+      }
+      if (ev.target && ev.target.id === 'expPrintPreviewBtn') {
+        window.print();
+        return;
+      }
+    });
+
+    function updateExportPreview() {
+      var box = $('expPreviewBox');
+      if (!box) return;
+      var from = ($('expFromDate') && $('expFromDate').value) || '';
+      var to = ($('expToDate') && $('expToDate').value) || '';
+      var list = (state.entries || []).filter(function (e) {
+        if (from && e.date < from) return false;
+        if (to && e.date > to) return false;
+        return true;
+      });
+      var tot = 0, pic = 0, sic = 0;
+      list.forEach(function (e) { tot += +e.total || 0; pic += +e.pic || 0; sic += +e.sic || 0; });
+      box.innerHTML = '<strong>Preview:</strong> ' + list.length + ' flights &middot; <b>' + tot.toFixed(1) + ' hr</b> total (PIC ' + pic.toFixed(1) + ' / SIC ' + sic.toFixed(1) + ')' +
+        (from || to ? ' <span class="muted small">(' + esc(from || 'Start') + ' &rarr; ' + esc(to || 'Today') + ')</span>' : ' <span class="muted small">(All Time)</span>');
+    }
+    if ($('expFromDate')) $('expFromDate').addEventListener('change', updateExportPreview);
+    if ($('expToDate')) $('expToDate').addEventListener('change', updateExportPreview);
+    updateExportPreview();
+  }
+
+  function initAll() { init(); initV37(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initAll); else initAll();
 })();
