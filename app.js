@@ -731,6 +731,7 @@
     var e = state.entries.find(function (x) { return x.id === id; });
     if (!e) return;
     state.modalId = id;
+    resetDeleteArm();
     var title = [e.date, e.aircraftType || '\u2014', e.tail].filter(Boolean).join(' \u00b7 ');
 
     // Hero KPIs
@@ -794,16 +795,38 @@
     $('entryModal').classList.remove('hidden');
     var mc = $('entryModal').querySelector('.modalcard'); if (mc) mc.scrollTop = 0;
   }
-  function closeModal() { $('entryModal').classList.add('hidden'); state.modalId = null; }
+  function closeModal() { $('entryModal').classList.add('hidden'); state.modalId = null; resetDeleteArm(); }
+  var deleteArmedId = null;
+  function resetDeleteArm() {
+    deleteArmedId = null;
+    var b = $('deleteEntryBtn');
+    if (b) { b.textContent = 'Delete'; b.classList.remove('confirming'); b.setAttribute('aria-label', 'Delete flight'); }
+    if ($('cancelDeleteBtn')) $('cancelDeleteBtn').classList.add('hidden');
+    if ($('editEntryBtn')) $('editEntryBtn').classList.remove('hidden');
+    if ($('closeModalBtn')) $('closeModalBtn').classList.remove('hidden');
+  }
+  function armDelete(id) {
+    deleteArmedId = id;
+    var b = $('deleteEntryBtn');
+    b.textContent = 'Confirm Delete?';
+    b.classList.add('confirming');
+    b.setAttribute('aria-label', 'Confirm delete flight');
+    $('cancelDeleteBtn').classList.remove('hidden');
+    $('editEntryBtn').classList.add('hidden');
+    $('closeModalBtn').classList.add('hidden');
+  }
   function deleteEntry(id) {
     var e = state.entries.find(function (x) { return x.id === id; });
     if (!e) return;
-    if (!confirm('Delete flight on ' + e.date + ' (' + fmt(e.totalHrs) + ' hrs ' + e.aircraftType + ')? This cannot be undone.')) return;
+    // v33: no window.confirm() — iPhone Safari/PWA can suppress it, which made Delete do nothing.
+    // First tap arms an in-app "Confirm Delete?"; the second tap deletes.
+    if (deleteArmedId !== id) { armDelete(id); return; }
+    resetDeleteArm();
     state.entries = state.entries.filter(function (x) { return x.id !== id; });
     if (e.syncedAt && state.deleted.indexOf(id) < 0) state.deleted.push(id);
     persistEntries();
     closeModal();
-    renderHistory(); updateSyncPill();
+    renderHistory(); renderTotals(); if (typeof renderLimits === 'function') renderLimits(); updateSyncPill();
     toast('Flight deleted' + (e.syncedAt && syncConfigured() ? ' · will be removed from Google Sheet on next sync' : ''));
     if (e.syncedAt && syncConfigured() && state.settings.autoSync && navigator.onLine) syncPending(true);
   }
@@ -3489,6 +3512,7 @@
       closeModal(); if (e) loadEntryIntoForm(e);
     });
     $('deleteEntryBtn').addEventListener('click', function () { if (state.modalId) deleteEntry(state.modalId); });
+    $('cancelDeleteBtn').addEventListener('click', resetDeleteArm);
 
     $('printBtn').addEventListener('click', function () { buildPrint(); window.print(); });
 
