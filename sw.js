@@ -1,4 +1,4 @@
-const CACHE = 'helicopter-logbook-v36.2';
+const CACHE = 'helicopter-logbook-v36.3';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './gps-convert.js', './part95.js', './airports-icao.js', './manifest.webmanifest', './google-apps-script.gs', './reconciled-seed.json', './qrgen.js', './hmgb.js',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
   './favicon.ico', './favicon-32.png', './icon-1024.png'];

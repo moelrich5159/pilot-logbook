@@ -2725,8 +2725,8 @@
     $('dipGpsBtn').addEventListener('click', function () {
       var msg = $('dipGpsMsg');
       if (!navigator.geolocation) { msg.textContent = 'GPS is not available on this device. Type the dip site instead.'; return; }
-      msg.textContent = 'Getting GPS position\u2026';
-      navigator.geolocation.getCurrentPosition(function (pos) {
+      msg.textContent = 'Getting GPS position…';
+      requestPilotGps(function (pos) {
         var lat = pos.coords.latitude.toFixed(5), lon = pos.coords.longitude.toFixed(5);
         var label = lat + ', ' + lon;
         try { if (window.GpsConvert) label = window.GpsConvert.formats(pos.coords.latitude, pos.coords.longitude).short; } catch (e) {}
@@ -2734,8 +2734,8 @@
         openPickAdd('site', label);
         msg.textContent = 'Dip site saved from GPS: ' + label + '. Edit the name and tap Save Dip Site to label it, or Cancel to keep the coordinates.';
       }, function (err) {
-        msg.textContent = 'Could not get GPS (' + (err && err.code === 1 ? 'location permission denied' : 'no position fix') + '). Type the dip site instead.';
-      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+        msg.textContent = gpsErrorText(err, 'type the dip site instead').replace('tap Retry GPS or type', 'tap GPS again or type');
+      });
     });
     $('dipResetBtn').addEventListener('click', function () {
       var d = dipState();
@@ -4364,17 +4364,17 @@
     $('gpsClearBtn2').addEventListener('click', gpsClear);
     $('gpsMyBtn').addEventListener('click', function () {
       if (!navigator.geolocation) { gpsSetStatus('GPS is not available on this device.', true); return; }
-      gpsSetStatus('Getting GPS position\u2026', false);
-      navigator.geolocation.getCurrentPosition(function (pos) {
+      gpsSetStatus('Getting GPS position…', false);
+      requestPilotGps(function (pos) {
         var lat = pos.coords.latitude, lon = pos.coords.longitude;
         if (gps.mode !== 'auto') gpsSetMode('auto');
         $('gpsInput').value = lat.toFixed(6) + ', ' + lon.toFixed(6);
         $('gpsLat').value = ''; $('gpsLon').value = ''; gps.source = 'free';
         gpsConvertNow(true); gpsRenderActive();
-        gpsSetStatus('Current GPS position' + (pos.coords.accuracy ? ' (\u00b1' + Math.round(pos.coords.accuracy) + ' m)' : '') + '.', false);
+        gpsSetStatus('Current GPS position' + (pos.coords.accuracy ? ' (±' + Math.round(pos.coords.accuracy) + ' m)' : '') + '.', false);
       }, function (err) {
-        gpsSetStatus('Could not get GPS (' + (err && err.code === 1 ? 'location permission denied' : 'no position fix') + ').', true);
-      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+        gpsSetStatus(gpsErrorText(err, 'enter the coordinates manually').replace('tap Retry GPS or enter', 'tap My Current GPS again or enter'), true);
+      });
     });
     $('gpsSaveDipBtn').addEventListener('click', function () {
       if (!gps.result) { toast('Convert a coordinate first'); return; }
@@ -4749,7 +4749,7 @@
       altFt: f.altFt ? int(f.altFt) : 0, mslFt: (f.mslFt === 0 || f.mslFt) ? int(f.mslFt) : null,
       altSrc: f.altSrc || '', altIcao: normIcao(f.altIcao),
       gps: f.gps && isFinite(f.gps.lat) && isFinite(f.gps.lon) ? f.gps : null,
-      gpsStatus: f.gpsStatus || '', tookOff: !!f.tookOff,
+      gpsStatus: f.gpsStatus || '', gpsFailCode: int(f.gpsFailCode) || 0, tookOff: !!f.tookOff,
       depRef: String(f.depRef || ''), arrRef: String(f.arrRef || ''), arrLz: !!f.arrLz,
       // v34: hot refuel / shutdown tracking
       pendingLanding: !!f.pendingLanding, shutdown: !!f.shutdown, hotCycles: Math.max(0, int(f.hotCycles)),
@@ -4802,26 +4802,90 @@
     }).sort(function (x, y) { return x.nm - y.nm; }).slice(0, limit || 5);
   }
 
-  // ---------- GPS: only ever called from a direct tap (TAKEOFF, LANDED, Retry GPS, picker GPS) ----------
-  function requestPilotGps(onOk, onFail, fresh) {
-    if (!navigator.geolocation) { onFail({ code: 2 }); return; }
-    navigator.geolocation.getCurrentPosition(function (pos) { onOk(pos); }, function (err) {
-      if (err && err.code === 1) { onFail(err); return; }
-      // Timeout / unavailable with high accuracy: one automatic retry with normal accuracy.
-      navigator.geolocation.getCurrentPosition(function (pos) { onOk(pos); }, function (err2) { onFail(err2 || err); },
-        { enableHighAccuracy: false, timeout: 12000, maximumAge: fresh ? 0 : 60000 });
-    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: fresh ? 0 : 60000 });
+  // ---------- GPS (v36.3): two-stage lookup, only ever started from a direct tap ----------
+  // Stage 1: high accuracy (real GPS chip), 8 s, accept a fix up to 30 s old.
+  // Stage 2 (only if stage 1 fails with code 2 POSITION_UNAVAILABLE or code 3 TIMEOUT):
+  //          normal accuracy (Wi-Fi / network / cached fix), 15 s, accept a fix up to 10 min old.
+  // An error is only reported after BOTH stages fail (or permission is denied).
+  var GPS_STAGE1 = { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 };
+  var GPS_STAGE2 = { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 };
+  var GPS_DENIED_HINT = 'GPS blocked by browser/OS \u2014 check Location Services for Safari/Chrome, or tap FROM/TO to pick manually';
+  var GPS_UNSUPPORTED_HINT = 'GPS is not available on this device \u2014 tap FROM/TO to pick manually';
+  function gpsErrCode(err) {
+    if (!navigator.geolocation) return 0;
+    var c = err && err.code;
+    return (c === 1 || c === 2 || c === 3) ? c : 2;
   }
-  function gpsFailStatus(err) { return err && err.code === 1 ? 'denied' : 'unavailable'; }
-  function showGpsBanner(status) {
+  function gpsErrorText(err, manual) {
+    manual = manual || 'tap FROM/TO to pick manually';
+    var c = gpsErrCode(err);
+    if (c === 0) return 'GPS is not available on this device \u2014 ' + manual + '.';
+    if (c === 1) return 'GPS blocked by browser/OS \u2014 check Location Services for Safari/Chrome, or ' + manual + '.';
+    if (c === 3) return 'GPS timed out \u2014 tap Retry GPS or ' + (manual === 'tap FROM/TO to pick manually' ? 'pick manually' : manual.replace(/^tap /, '')) + '.';
+    return 'No GPS signal indoors \u2014 ' + manual + '.';
+  }
+  // Permission state without prompting: 'granted' | 'denied' | 'prompt' | 'unknown' (Safari may lack it).
+  function gpsPermissionState(cb) {
+    var done = false;
+    function fin(st) { if (!done) { done = true; cb(st); } }
+    try {
+      if (!navigator.permissions || typeof navigator.permissions.query !== 'function') { fin('unknown'); return; }
+      var q = navigator.permissions.query({ name: 'geolocation' });
+      if (!q || typeof q.then !== 'function') { fin('unknown'); return; }
+      q.then(function (st) { fin(st && st.state ? st.state : 'unknown'); }, function () { fin('unknown'); });
+      setTimeout(function () { fin('unknown'); }, 1500);
+    } catch (e) { fin('unknown'); }
+  }
+  function requestPilotGps(onOk, onFail, fresh) {
+    if (!navigator.geolocation) { onFail({ code: 2, unsupported: true }); return; }
+    var finished = false;
+    function ok(pos) { if (finished) return; finished = true; onOk(pos); }
+    function fail(err) { if (finished) return; finished = true; onFail(err || { code: 2 }); }
+    function stage2(firstErr) {
+      try {
+        navigator.geolocation.getCurrentPosition(ok, function (err2) {
+          // Keep the first error's code if the coarse attempt gives nothing useful.
+          fail(err2 && err2.code ? err2 : firstErr);
+        }, GPS_STAGE2);
+      } catch (e) { fail(firstErr); }
+    }
+    function stage1() {
+      try {
+        navigator.geolocation.getCurrentPosition(ok, function (err) {
+          if (err && err.code === 1) { fail(err); return; }   // denied: retrying cannot help
+          stage2(err);
+        }, GPS_STAGE1);
+      } catch (e) { stage2({ code: 2 }); }
+    }
+    // Start synchronously inside the tap so the browser still counts it as a user gesture
+    // (an async permissions lookup first could lose the gesture and suppress the prompt).
+    stage1();
+  }
+  function gpsFailStatus(err) { var c = gpsErrCode(err); return c === 1 ? 'denied' : (c === 3 ? 'timeout' : 'unavailable'); }
+  function setGpsFail(f, err) { f.gpsStatus = gpsFailStatus(err); f.gpsFailCode = gpsErrCode(err); }
+  function showGpsBanner(status, code) {
     var b = $('gpsBanner'); if (!b) return;
-    if (status === 'denied') {
-      $('gpsBannerTxt').textContent = GPS_DENIED_HINT + '. Using the selected airport\u2019s position and elevation for now.';
-      b.classList.remove('hidden');
-    } else if (status === 'unavailable') {
-      $('gpsBannerTxt').textContent = 'No GPS fix yet \u2014 using the selected airport\u2019s position and elevation. Tap Retry GPS to try again.';
+    if (status === 'denied' || status === 'unavailable' || status === 'timeout') {
+      var c = status === 'denied' ? 1 : (code === 0 && !navigator.geolocation ? 0 : (code || (status === 'timeout' ? 3 : 2)));
+      $('gpsBannerTxt').textContent = gpsErrorText(c === 0 ? { code: 2, unsupported: true } : { code: c }) +
+        (c === 0 ? '' : ' Using the selected airport\u2019s position and elevation for now.');
+      if (c === 0) $('gpsBannerTxt').textContent = GPS_UNSUPPORTED_HINT + '. Using the selected airport\u2019s position and elevation for now.';
       b.classList.remove('hidden');
     } else b.classList.add('hidden');
+  }
+  // On load: never keep a stale GPS error banner from an earlier session on screen, and never
+  // start a GPS lookup without a tap. If permission is known to be granted (or unknown), clear it.
+  function clearStaleGpsErrorOnLoad() {
+    var f = flowState();
+    if (f.gpsStatus !== 'denied' && f.gpsStatus !== 'unavailable' && f.gpsStatus !== 'timeout') return;
+    gpsPermissionState(function (st) {
+      var f2 = flowState();
+      if (f2.gpsStatus !== 'denied' && f2.gpsStatus !== 'unavailable' && f2.gpsStatus !== 'timeout') return;
+      if (st === 'denied') { f2.gpsStatus = 'denied'; f2.gpsFailCode = 1; }
+      else { f2.gpsStatus = ''; f2.gpsFailCode = 0; }
+      saveFlow(f2);
+      renderFlow();
+    });
   }
 
   // Departure default: last landed airport (rollover) unless the pilot picked one or started a New Hitch.
@@ -4883,7 +4947,7 @@
       if (f.altFt) toast('Takeoff GPS \u00b7 ' + (dep ? dep + ' \u00b7 ' : '') + 'Mountain check updated');
     }, function (err) {
       var f = flowState();
-      f.gpsStatus = gpsFailStatus(err);
+      setGpsFail(f, err);
       var dep = flowDeparture(f);
       if (dep && !f.dep) f.dep = dep;
       var ap = airportByIcao(dep);
@@ -4937,7 +5001,7 @@
       if (fix) toast('Landed · ' + (fix.off ? fix.ref : fix.code) + ' · landing ' + f.landings + (f.shutdown ? '' : ' · Hot Refuel or Shutdown?'));
     }, function (err) {
       var f = flowState();
-      f.gpsStatus = gpsFailStatus(err);
+      setGpsFail(f, err);
       // No GPS: never force an airport. Offer the last known place for this sortie (editable in the picker).
       if (fuelBug.open && !fuelBug.icaoManual && !fuelBug.icao) fuelBug.icao = f.arr || '';
       saveFlow(f);
@@ -5081,11 +5145,11 @@
       var near = findNearestAirports(f.gps.lat, f.gps.lon, 1)[0];
       g.textContent = 'GPS fix' + (near ? ' \u00b7 nearest ' + placeLabel(near.airport.icao) + ' (' + srcBadgeText(near.airport) + ')' : '');
       g.className = 'gpschip ok';
-    } else if (f.gpsStatus === 'denied' || f.gpsStatus === 'unavailable') {
-      g.textContent = f.gpsStatus === 'denied' ? 'GPS blocked' : 'No GPS fix';
+    } else if (f.gpsStatus === 'denied' || f.gpsStatus === 'unavailable' || f.gpsStatus === 'timeout') {
+      g.textContent = f.gpsStatus === 'denied' ? 'GPS blocked' : (f.gpsStatus === 'timeout' ? 'GPS timed out' : 'No GPS fix');
       g.className = 'gpschip bad';
     } else { g.textContent = ''; g.className = 'gpschip'; }
-    showGpsBanner(f.gpsStatus);
+    showGpsBanner(f.gpsStatus, f.gpsFailCode);
     $('ldgCount').textContent = String(f.landings);
     $('landedBtn').classList.toggle('done', f.landed);
     renderShutdownControls();
@@ -5451,7 +5515,7 @@
       if (fix) toast('Shutdown · ' + (fix.off ? fix.ref : fix.code) + ' · flight ended');
     }, function (err) {
       var f = flowState();
-      f.gpsStatus = gpsFailStatus(err);
+      setGpsFail(f, err);
       // No GPS: keep last known arrival (editable); never crash.
       if (f.arr) save(LAST_LANDED_LS, f.arr);
       if (fuelBug.open && !fuelBug.icaoManual && !fuelBug.icao) fuelBug.icao = f.arr || '';
@@ -5496,7 +5560,7 @@
         renderFlow(); renderOpsPreview();
         toast('GPS fix acquired');
       }, function (err) {
-        var f = flowState(); f.gpsStatus = gpsFailStatus(err); saveFlow(f); renderFlow();
+        var f = flowState(); setGpsFail(f, err); saveFlow(f); renderFlow();
       });
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-icao-target]'), function (b) {
@@ -5540,7 +5604,7 @@
         $('icaoSearch').value = '';
         renderIcaoList();
       }, function (err) {
-        $('icaoHint').textContent = err && err.code === 1 ? GPS_DENIED_HINT : 'No GPS fix yet \u2014 search by ICAO, name or city.';
+        $('icaoHint').textContent = gpsErrorText(err, 'search by ICAO, name or city');
       });
     });
     $('fuelStopList').addEventListener('click', onFuelListClick);
@@ -5555,6 +5619,7 @@
     if ($('fRoutePickBtn')) $('fRoutePickBtn').addEventListener('click', function () { openIcaoPicker('route'); });
     // Manual takeoff time entry is also a TAKEOFF tap (keypad SET) \u2014 capture GPS there too.
     renderFlow();
+    clearStaleGpsErrorOnLoad();
   }
   function onFuelListClick(ev) {
     var ed = ev.target.closest('[data-fueledit]'), del = ev.target.closest('[data-fueldel]');
@@ -6065,9 +6130,9 @@
   var dutyRoleView = '';
   // v36.1: daily duty status — saved on each duty day record.
   var DUTY_STATUSES = [
-    ['prepo', 'COMPANY PRE-PO', 'Company Pre-Position'],
-    ['standby', 'FIRE STANDBY (ON CONTRACT)', 'On contract, not on an active fire'],
-    ['active', 'ON CONTRACT — ACTIVE FIRE', 'On contract, assigned to an active fire']
+    ['prepo', 'PRE-PO', 'Company pre-position'],
+    ['standby', 'FIRE STANDBY', 'On contract, not on an active fire'],
+    ['active', 'ON CONTRACT', 'On contract, assigned to an active fire']
   ];
   var DUTY_STATUS_KEYS = { prepo: 1, standby: 1, active: 1 };
   var dutyStatusPick = '';
