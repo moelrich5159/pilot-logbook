@@ -159,10 +159,12 @@
     return list.map(function (f) {
       f = f || {};
       var src = String(f.source || '').toLowerCase() === 'airport' ? 'Airport' : 'Company';
-      return { gallons: Math.round(num(f.gallons) * 10) / 10, source: src, icao: normIcao(f.icao), time: f.time ? String(f.time) : '' };
+      var o = { gallons: Math.round(num(f.gallons) * 10) / 10, source: src, icao: normIcao(f.icao), time: f.time ? String(f.time) : '' };
+      if (f.hotRefuel === true || f.hotRefuel === 'true' || f.hot === true) o.hotRefuel = true;
+      return o;
     }).filter(function (f) { return f.gallons > 0; });
   }
-  function fuelStopText(f) { return f.gallons.toLocaleString() + ' gal ' + f.source + (f.icao ? ' @ ' + placeLabel(f.icao) : ''); }
+  function fuelStopText(f) { return f.gallons.toLocaleString() + ' gal ' + f.source + (f.icao ? ' @ ' + placeLabel(f.icao) : '') + (f.hotRefuel ? ' (Hot)' : ''); }
   function fuelStopsText(list) { return (list && list.length) ? 'Fuel: ' + list.map(fuelStopText).join('; ') : ''; }
   function fuelStopsGallons(list) { return Math.round((list || []).reduce(function (a, f) { return a + (f.gallons || 0); }, 0) * 10) / 10; }
   // Pull: the sheet only keeps Remarks, so rebuild fuel stops from "Fuel: 185 gal Company @ KBOI; ...".
@@ -171,8 +173,15 @@
     if (!m) return [];
     var out = [];
     m[1].split(';').forEach(function (part) {
-      var x = part.trim().match(/^([\d,.]+)\s*gal\s*(Company|Airport)?\s*(?:@\s*([A-Za-z0-9]{3,4}))?/i);
-      if (x) out.push({ gallons: num(x[1].replace(/,/g, '')), source: x[2] || 'Company', icao: x[3] || '', time: '' });
+      part = part.trim();
+      var hot = /\(Hot\)\s*$/i.test(part);
+      part = part.replace(/\s*\(Hot\)\s*$/i, '').trim();
+      // v34: also reads off-airport places ("@ Off-Airport LZ", "@ <LZ name>") and the "(Hot)" hot-refuel tag.
+      var x = part.match(/^([\d,.]+)\s*gal\s*(Company|Airport)?\s*(?:@\s*(.+?))?\s*$/i);
+      if (!x) return;
+      var place = (x[3] || '').trim(), code = normIcao(place);
+      if (!code && place) code = normIcao('LZ:' + place);
+      out.push({ gallons: num(x[1].replace(/,/g, '')), source: x[2] || 'Company', icao: code, time: '', hotRefuel: hot });
     });
     return normFuelStops(out);
   }
@@ -818,7 +827,7 @@
     if (e.depIcao || e.arrIcao) rows.push(['Airports', [e.depIcao, e.arrIcao].filter(Boolean).map(placeLabel).join(' \u2192 ')]);
     if (e.altitudeFt) rows.push(['Altitude', e.altitudeFt.toLocaleString() + ' ft']);
     if (e.dayLdg > 0 || e.nightLdg > 0) rows.push(['Landings', [e.dayLdg > 0 ? e.dayLdg + ' Day' : '', e.nightLdg > 0 ? e.nightLdg + ' Night' : ''].filter(Boolean).join(' \u00b7 ')]);
-    if (e.fuelStops && e.fuelStops.length) rows.push(['Fuel', e.fuelStops.map(fuelStopText).join(' \u00b7 ') + (e.fuelStops.length > 1 ? ' \u00b7 Total ' + fuelStopsGallons(e.fuelStops).toLocaleString() + ' gal' : ''), 'wide']);
+    if (e.fuelStops && e.fuelStops.length) rows.push(['Fuel', e.fuelStops.map(fuelStopText).join(' + ') + (e.fuelStops.length > 1 ? ' \u00b7 Total ' + fuelStopsGallons(e.fuelStops).toLocaleString() + ' gal' : ''), 'wide']);
     if (e.remarks && !remarksAreAutoSummary(e)) rows.push(['Remarks', e.remarks, 'wide']);
     var st = entryStatus(e);
     var details = '<div class="fdcard">' + rows.map(function (r) {
@@ -1838,6 +1847,7 @@
     var idle = !t.startTime;
     var stopped = !!t.startTime && !t.running && !!t.endTime;
     var running = !!t.startTime && !stopped;
+    if (typeof renderShutdownControls === 'function') { renderShutdownControls(); renderMatocLimit(); }
     $('ftIdle').classList.toggle('hidden', !idle);
     $('ftRunning').classList.toggle('hidden', !running);
     $('ftStopped').classList.toggle('hidden', !stopped);
@@ -1946,7 +1956,8 @@
     if ($('ftSetTakeoffBtn')) $('ftSetTakeoffBtn').addEventListener('click', function () { openKeypad('takeoff'); });
     if ($('ftEditTakeoffBtn')) $('ftEditTakeoffBtn').addEventListener('click', function () { openKeypad('takeoff'); });
     if ($('ftEditStoppedBtn')) $('ftEditStoppedBtn').addEventListener('click', function () { openKeypad('takeoff'); });
-    $('ftEndBtn').addEventListener('click', endFlightTimer);
+    // v34: the timer card's End Flight = SHUTDOWN (stops clock, counts the landing, post-shutdown FUEL?).
+    $('ftEndBtn').addEventListener('click', function () { if ($('shutdownBtn')) onShutdownTap(); else endFlightTimer(); });
     $('ftResetBtn').addEventListener('click', function () {
       if (flightTimerState().startTime && !confirm('Reset Flight Timer? This clears the active flight clock.')) return;
       resetFlightTimer(false);
@@ -4470,6 +4481,7 @@
     var show = (state.view === 'fuel') || (state.view === 'gps' && (t.running || alarmActive));
     hud.classList.toggle('hidden', !show);
     renderFireStrip(show);
+    renderMatocLimit();
     if (!show) return;
     syncHudTopOffset();
 
@@ -4632,7 +4644,10 @@
       altSrc: f.altSrc || '', altIcao: normIcao(f.altIcao),
       gps: f.gps && isFinite(f.gps.lat) && isFinite(f.gps.lon) ? f.gps : null,
       gpsStatus: f.gpsStatus || '', tookOff: !!f.tookOff,
-      depRef: String(f.depRef || ''), arrRef: String(f.arrRef || ''), arrLz: !!f.arrLz
+      depRef: String(f.depRef || ''), arrRef: String(f.arrRef || ''), arrLz: !!f.arrLz,
+      // v34: hot refuel / shutdown tracking
+      pendingLanding: !!f.pendingLanding, shutdown: !!f.shutdown, hotCycles: Math.max(0, int(f.hotCycles)),
+      touch: normIcao(f.touch), touchRef: String(f.touchRef || ''), touchLz: !!f.touchLz, touchSet: !!f.touchSet
     };
   }
   function saveFlow(f) { save(FLOW_LS, f); }
@@ -4780,8 +4795,19 @@
     saveFlow(f);
   }
   function onLandedTap() {
+    var f0 = flowState();
+    // v34: a second LANDED tap while the FUEL? decision is still open is the same landing — don't double count.
+    if (f0.pendingLanding && fuelBug.open && fuelBug.mode === 'landed') {
+      renderFuelBug();
+      var el0 = $('fuelBug'); if (el0 && el0.scrollIntoView) { try { el0.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
+      return;
+    }
+    if (f0.shutdown) { toast('Flight already shut down · use + Fuel to add a fuel stop'); return; }
     recordLanding();
-    openFuelBug();
+    var f1 = flowState();
+    f1.pendingLanding = true; f1.touchSet = false; f1.touch = ''; f1.touchRef = ''; f1.touchLz = false;
+    saveFlow(f1);
+    openFuelBug('landed');
     renderFlow();
     requestPilotGps(function (pos) {
       var f = flowState();
@@ -4789,24 +4815,23 @@
       f.gps = { lat: lat, lon: lon, t: Date.now() }; f.gpsStatus = 'ok';
       save(LAST_FIX_LS, f.gps);
       var fix = classifyFix(lat, lon);
-      var near = fix && fix.near;
       if (fix) {
-        f.arr = fix.code;
-        f.arrRef = fix.off ? fix.ref : '';
-        f.arrLz = fix.off;
-        save(LAST_LANDED_LS, f.arr);
-        if (!fix.off) rememberIcao(f.arr);
-        if (fuelBug.open && !fuelBug.icaoManual) fuelBug.icao = f.arr;
+        // v34: remember where this touch-down was; final arrival is only locked at Shutdown.
+        f.touch = fix.code; f.touchRef = fix.off ? fix.ref : ''; f.touchLz = fix.off; f.touchSet = true;
+        // v34: provisional arrival only after the flight is shut down through an older path; otherwise locked at Shutdown.
+        if (f.shutdown || (!flightIsActive() && flightIsStopped())) { f.arr = fix.code; f.arrRef = fix.off ? fix.ref : ''; f.arrLz = fix.off; }
+        if (!fix.off) rememberIcao(fix.code);
+        if (fuelBug.open && !fuelBug.icaoManual) fuelBug.icao = fix.code;
         if (fuelBug.open && fix.off && !fuelBug.source) fuelBug.source = 'Company';
+        if (f.shutdown) { save(LAST_LANDED_LS, fix.code); }
       }
       saveFlow(f);
       renderFlow(); renderFuelBug(); renderOpsPreview();
-      if (fix) toast('Landed \u00b7 ' + (fix.off ? fix.ref : fix.code) + ' \u00b7 landing ' + f.landings);
+      if (fix) toast('Landed · ' + (fix.off ? fix.ref : fix.code) + ' · landing ' + f.landings + (f.shutdown ? '' : ' · Hot Refuel or Shutdown?'));
     }, function (err) {
       var f = flowState();
       f.gpsStatus = gpsFailStatus(err);
-      // No GPS: never force an airport. Keep a destination the pilot picked; otherwise leave arrival blank (editable).
-      if (f.arr) save(LAST_LANDED_LS, f.arr);
+      // No GPS: never force an airport. Offer the last known place for this sortie (editable in the picker).
       if (fuelBug.open && !fuelBug.icaoManual && !fuelBug.icao) fuelBug.icao = f.arr || '';
       saveFlow(f);
       renderFlow(); renderFuelBug(); renderOpsPreview();
@@ -4814,11 +4839,13 @@
   }
 
   // ---------- FUEL? bug ----------
-  function openFuelBug() {
+  function openFuelBug(mode) {
     var f = flowState();
     if ($('fuelBug').parentNode !== $('opsFlowCard')) $('opsFlowCard').insertBefore($('fuelBug'), $('fuelStopList'));
     var bugPlace = f.arr || (f.landed ? '' : flowDeparture(f)) || '';
-    fuelBug = { open: true, source: isLz(bugPlace) ? 'Company' : '', gallons: '', icao: bugPlace, icaoManual: false };
+    if (mode === 'landed' || mode === 'post') bugPlace = f.touchSet ? f.touch : (f.arr || '');
+    if (mode !== 'landed' && mode !== 'post') mode = f.shutdown ? 'add' : (flightIsActive() && f.tookOff ? 'add' : 'add');
+    fuelBug = { open: true, source: isLz(bugPlace) ? 'Company' : '', gallons: '', icao: bugPlace, icaoManual: false, mode: mode };
     renderFuelBug();
     var el = $('fuelBug');
     if (el && el.scrollIntoView) { try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
@@ -4835,7 +4862,23 @@
     $('fuelGalDisp').textContent = fuelBug.gallons === '' ? '\u2014' : fuelBug.gallons;
     paintIcaoBtn('fuelAptCode', 'fuelAptName', fuelBug.icao, 'Tap to pick');
     var f = flowState();
-    $('fuelBugApt').textContent = f.landed ? 'Landing ' + Math.max(1, f.landings) + ' \u00b7 fuel up?' : 'Add a fuel stop';
+    var mode = fuelBug.mode || 'add';
+    var decide = mode === 'landed', post = mode === 'post';
+    $('fuelBugDecide').classList.toggle('hidden', !decide);
+    $('fuelBugPost').classList.toggle('hidden', !post);
+    $('fuelBugEditActions').classList.toggle('hidden', decide || post);
+    el.classList.toggle('postshutdown', post);
+    $('fuelBugTitle').textContent = post ? 'SHUTDOWN \u00b7 FUEL?' : 'FUEL?';
+    if (decide) {
+      $('fuelBugApt').textContent = 'Landing ' + Math.max(1, f.landings) + ' \u00b7 rotors turning?';
+      $('fuelBugHint').textContent = 'Enter fuel taken (optional), then choose: keep flying, or shut down and end the flight.';
+    } else if (post) {
+      $('fuelBugApt').textContent = 'Flight ended \u00b7 ' + Math.max(1, f.landings) + ' landing' + (Math.max(1, f.landings) === 1 ? '' : 's');
+      $('fuelBugHint').textContent = 'Shutdown \u2014 flight ended. Log any fuel taken after shutdown, or finish.';
+    } else {
+      $('fuelBugApt').textContent = f.landed ? 'Landing ' + Math.max(1, f.landings) + ' \u00b7 fuel up?' : 'Add a fuel stop';
+      $('fuelBugHint').textContent = '';
+    }
   }
   function logFuelStop() {
     var gal = num(fuelBug.gallons);
@@ -4844,7 +4887,9 @@
     var stop = { gallons: Math.round(gal * 10) / 10, source: fuelBug.source, icao: normIcao(fuelBug.icao), time: clockHM(Date.now()) };
     if (!fuelBug.formEdit && fuelBug.opsIndex !== undefined && fuelBug.opsIndex >= 0) {
       var fo = flowState();
-      stop.time = (fo.fuelStops[fuelBug.opsIndex] || {}).time || stop.time;
+      var prevO = fo.fuelStops[fuelBug.opsIndex] || {};
+      stop.time = prevO.time || stop.time;
+      if (prevO.hotRefuel) stop.hotRefuel = true;
       fo.fuelStops[fuelBug.opsIndex] = stop;
       saveFlow(fo);
       fuelBug.opsIndex = undefined;
@@ -4854,7 +4899,7 @@
     }
     if (fuelBug.formEdit) {
       var list = formFuelStops.slice();
-      if (fuelBug.formIndex >= 0) list[fuelBug.formIndex] = stop; else list.push(stop);
+      if (fuelBug.formIndex >= 0) { if ((formFuelStops[fuelBug.formIndex] || {}).hotRefuel) stop.hotRefuel = true; list[fuelBug.formIndex] = stop; } else list.push(stop);
       formFuelStops = normFuelStops(list);
       fuelBug.formEdit = false;
       closeFuelBug(); renderFormFuel();
@@ -4891,6 +4936,8 @@
   function flowRoute(f) {
     f = f || flowState();
     var dep = flowDeparture(f), arr = f.arr;
+    // v34: arrival is locked at Shutdown; if the flight is logged without Shutdown, use the last touch-down place.
+    if (!arr && f.landed && f.touchSet && f.touch) arr = f.touch;
     return buildRouteString(dep, arr, opsRouteFireName(), f.landed);
   }
   // v33: historical route "From → To" / "From → Fire → To".
@@ -4919,7 +4966,7 @@
     var f = flowState();
     var dep = flowDeparture(f);
     paintIcaoBtn('opsFromCode', 'opsFromName', dep, 'Tap to pick', f.depRef);
-    paintIcaoBtn('opsToCode', 'opsToName', f.arr, 'Set on LANDED', f.arrRef);
+    paintIcaoBtn('opsToCode', 'opsToName', f.arr, f.shutdown ? 'Set on Shutdown' : 'Set on Shutdown', f.arrRef);
     var ll = lastLandedIcao();
     $('opsFromBtn').classList.toggle('rollover', !!dep && dep === ll && !f.depManual);
     var g = $('opsGpsChip');
@@ -4934,6 +4981,8 @@
     showGpsBanner(f.gpsStatus);
     $('ldgCount').textContent = String(f.landings);
     $('landedBtn').classList.toggle('done', f.landed);
+    renderShutdownControls();
+    renderMatocLimit();
     var list = $('fuelStopList');
     list.innerHTML = f.fuelStops.length ? fuelListHtml(f.fuelStops, 'ops') : '';
     renderFuelBug();
@@ -5057,7 +5106,7 @@
     e.dayLdg = flowLandingsForLog();
     var r = flowRoute(f);
     if (r) e.route = r;
-    e.depIcao = flowDeparture(f); e.arrIcao = f.arr;
+    e.depIcao = flowDeparture(f); e.arrIcao = f.arr || (f.landed && f.touchSet ? f.touch : '');
     e.fuelStops = f.fuelStops.slice();
     if (f.altFt && !e.altitudeFt) e.altitudeFt = f.altFt;
     return e;
@@ -5075,11 +5124,232 @@
     renderFlow(); renderOpsTiles();
   }
 
+
+  // ======================= v34: Hot Refuel (rotors turning) vs Shutdown (end flight) =======================
+  var JET_A_LBS_PER_GAL = 6.7;
+  var MATOC_CONT_LIMIT_MS = 4 * 3600000;       // USFS MATOC: shut down after 4 hours flight (Hobbs) time...
+  var MATOC_CONT_WARN_MS = 3.5 * 3600000;      // ...amber heads-up at 3:30
+  var MATOC_FUEL_CYCLES = 2;                   // ...or 2 fuel cycles, whichever occurs first.
+  function flightIsActive() { var t = flightTimerState(); return !!t.startTime && !!t.running; }
+  function flightIsStopped() { var t = flightTimerState(); return !!t.startTime && !t.running && !!t.endTime; }
+  function hotCycleCount(f) {
+    f = f || flowState();
+    var n = (f.fuelStops || []).filter(function (x) { return x.hotRefuel; }).length;
+    return Math.max(n, f.hotCycles || 0);
+  }
+  function hmClock(ms) {
+    var m = Math.floor(Math.max(0, ms) / 60000);
+    return Math.floor(m / 60) + ':' + pad(m % 60);
+  }
+  function matocStatus() {
+    var f = flowState();
+    var t = flightTimerState();
+    var active = !!t.startTime && !f.shutdown && !(t.endTime && !t.running);
+    var ms = t.startTime ? effectiveFlightElapsedMs() : 0;
+    var cycles = hotCycleCount(f);
+    var level = '';
+    if (ms >= MATOC_CONT_LIMIT_MS || cycles >= MATOC_FUEL_CYCLES) level = 'red';
+    else if (ms >= MATOC_CONT_WARN_MS) level = 'amber';
+    var cyc = cycles >= MATOC_FUEL_CYCLES ? 'Fuel cycle ' + cycles + '/' + MATOC_FUEL_CYCLES + ' — Shutdown req' : 'Fuel cycle ' + cycles + '/' + MATOC_FUEL_CYCLES;
+    var txt = 'MATOC continuous ' + hmClock(ms) + ' / 4:00 · ' + cyc;
+    if (level === 'red') txt = (cycles >= MATOC_FUEL_CYCLES && ms < MATOC_CONT_LIMIT_MS ? 'MATOC: 2 fuel cycles — shutdown required' : 'MATOC: 4:00 continuous — shutdown required') + ' · ' + hmClock(ms) + ' / 4:00 · Fuel cycle ' + cycles + '/' + MATOC_FUEL_CYCLES;
+    else if (level === 'amber') txt = 'MATOC continuous ' + hmClock(ms) + ' / 4:00 — approaching 4 hr limit · ' + cyc;
+    return { show: active && (!!f.tookOff || cycles > 0 || !!t.startTime), level: level, text: txt, cycles: cycles, ms: ms };
+  }
+  function renderMatocLimit() {
+    var st = matocStatus();
+    var pill = $('matocPill');
+    if (pill) {
+      pill.classList.toggle('hidden', !st.show);
+      pill.classList.toggle('amber', st.level === 'amber');
+      pill.classList.toggle('red', st.level === 'red');
+      pill.textContent = st.text;
+    }
+    var hp = $('hudMatoc');
+    if (hp) {
+      var hudShown = $('cockpitHud') && !$('cockpitHud').classList.contains('hidden');
+      hp.classList.toggle('hidden', !st.show || !hudShown);
+      hp.classList.toggle('amber', st.level === 'amber');
+      hp.classList.toggle('red', st.level === 'red');
+      hp.textContent = st.text;
+    }
+  }
+  function renderShutdownControls() {
+    var b = $('shutdownBtn'); if (!b) return;
+    var f = flowState();
+    var show = (flightIsActive() || f.tookOff) && !f.shutdown;
+    if (flightIsStopped() && !f.shutdown && f.tookOff) show = true; // timer ended via older path: still allow Shutdown to finish
+    b.classList.toggle('hidden', !show && !f.shutdown);
+    b.classList.toggle('done', !!f.shutdown);
+    b.disabled = !!f.shutdown;
+    var sub = b.querySelector('.shutdownsub');
+    if (sub) sub.textContent = f.shutdown ? 'Flight ended · log flight below' : 'End flight · engines off';
+    var row = b.parentNode; if (row) row.classList.toggle('withshutdown', show || !!f.shutdown);
+  }
+
+  // Read the FUEL? card. Returns { stop } or { error } ; blank gallons = no fuel.
+  function readFuelBugStop(hot) {
+    var gal = num(fuelBug.gallons);
+    if (!(gal > 0)) return { stop: null };
+    var src = fuelBug.source || (isLz(fuelBug.icao) ? 'Company' : '');
+    if (!src) return { error: 'Tap Company or Airport' };
+    var stop = { gallons: Math.round(gal * 10) / 10, source: src, icao: normIcao(fuelBug.icao), time: clockHM(Date.now()) };
+    if (hot) stop.hotRefuel = true;
+    return { stop: stop };
+  }
+  // Hot refuel: add the fuel taken to the live fuel estimate so Bug-Out / Time to 450 lbs update.
+  // Start Fuel is raised by the same amount so the measured burn rate is unchanged.
+  function applyHotRefuelToFuelCheck(gallons) {
+    var add = Math.round(gallons * JET_A_LBS_PER_GAL);
+    var c = fuelCalc();
+    var f = fuelState();
+    var haveCheck = !!f.checkTime && !isNaN(c.cur) && !isNaN(c.start);
+    // Burn rate unknown yet (e.g. under a minute since Start Fuel): still add the fuel; live burn resumes once a rate is known.
+    if (!haveCheck || c.cur > c.start) return { add: add, updated: false };
+    var live = Math.max(0, c.cur - (c.ok ? (Math.max(0, Date.now() - f.checkTime) / 3600000) * c.rate : 0));
+    var next = Math.round(live + add);
+    f.start = String(Math.round(c.start + add));
+    f.current = String(next);
+    f.checkTime = Date.now();
+    saveFuel(f);
+    renderFuel();
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+    return { add: add, updated: true, fuel: next };
+  }
+  function verifyCurrentFuel() {
+    try { $('fuelCheckCard').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    openKeypad('current');
+  }
+  function scrollToLogFlight() {
+    var b = $('opsLogBtn');
+    if (b && b.scrollIntoView) { try { b.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
+  }
+  // Lock the final arrival at shutdown and roll it over as the next departure.
+  function lockFinalArrival(f, place) {
+    place = normIcao(place);
+    if (place) {
+      var sameTouch = f.touchSet && place === f.touch;
+      f.arr = place;
+      f.arrRef = sameTouch ? f.touchRef : (isLz(place) ? f.arrRef : '');
+      f.arrLz = isLz(place);
+    }
+    if (f.arr) { save(LAST_LANDED_LS, f.arr); if (!isLz(f.arr)) rememberIcao(f.arr); }
+  }
+  function stopTimerForShutdown() {
+    var t = flightTimerState();
+    if (t.startTime && t.running) {
+      t.running = false; t.endTime = Date.now();
+      saveFlightTimer(t);
+    }
+    renderFlightTimer();
+    if (typeof renderCockpitHud === 'function') renderCockpitHud();
+    renderOpsPreviewSafe();
+  }
+
+  function onHotRefuelKeepFlying() {
+    var r = readFuelBugStop(true);
+    if (r.error) { toast(r.error); return; }
+    var f = flowState();
+    var msg = 'Hot refuel · rotors turning · flight timer still running · landing ' + f.landings;
+    if (r.stop) {
+      f.fuelStops.push(r.stop);
+      f.hotCycles = (f.hotCycles || 0) + 1;
+      msg = 'Hot refuel logged · ' + fuelStopText(r.stop) + ' · timer still running · landing ' + f.landings;
+    }
+    // Intermediate landing: not the final arrival. Keep departure locked at the Takeoff airport.
+    f.pendingLanding = false;
+    saveFlow(f);
+    fuelBug.open = false;
+    var fuelRes = r.stop ? applyHotRefuelToFuelCheck(r.stop.gallons) : null;
+    renderFlow(); renderOpsPreview();
+    if (fuelRes && fuelRes.updated) {
+      toast(msg + ' · fuel ≈ ' + fuelRes.fuel.toLocaleString() + ' lbs (+' + fuelRes.add.toLocaleString() + ')', { label: 'Verify Current Fuel', fn: verifyCurrentFuel });
+    } else if (fuelRes) {
+      toast(msg + ' · +' + fuelRes.add.toLocaleString() + ' lbs — enter Current Fuel to update Bug-Out', { label: 'Enter Current Fuel', fn: verifyCurrentFuel });
+    } else toast(msg);
+    renderMatocLimit();
+  }
+
+  // Shutdown chosen on the LANDED FUEL? card (post = false) or post-shutdown FUEL? finished (post = true).
+  function finishShutdownFromCard(post) {
+    var r = readFuelBugStop(false);
+    if (r.error && !(post && false)) { toast(r.error); return; }
+    var f = flowState();
+    if (r.stop) f.fuelStops.push(r.stop);
+    if (!f.shutdown) {
+      f.shutdown = true;
+      f.landed = true;
+      if (f.landings < 1) f.landings = 1;
+      var place = fuelBug.icaoManual ? fuelBug.icao : (f.touchSet ? f.touch : (fuelBug.icao || f.arr));
+      lockFinalArrival(f, place);
+      stopTimerForShutdown();
+    } else if (fuelBug.icaoManual && fuelBug.icao) {
+      lockFinalArrival(f, fuelBug.icao);
+    }
+    f.pendingLanding = false;
+    saveFlow(f);
+    fuelBug.open = false;
+    renderFlow(); renderOpsPreview();
+    var t = flightTimerState();
+    var dur = t.startTime && t.endTime ? ' · ' + flightDoneText(t.endTime - t.startTime) : '';
+    toast('Shutdown · flight ended' + dur + (r.stop ? ' · ' + fuelStopText(r.stop) : '') + ' · ' + Math.max(1, f.landings) + ' landing' + (Math.max(1, f.landings) === 1 ? '' : 's') + ' · Log Flight below');
+    setTimeout(scrollToLogFlight, 150);
+  }
+
+  // SHUTDOWN tapped directly in Flight Ops.
+  function onShutdownTap() {
+    var f = flowState();
+    if (f.shutdown) { scrollToLogFlight(); return; }
+    // LANDED decision card still open: this is the same landing — finish it as a shutdown using the card entries.
+    if (f.pendingLanding && fuelBug.open && fuelBug.mode === 'landed') { finishShutdownFromCard(false); return; }
+    // Final landing not yet counted with LANDED: count it now. If LANDED was already tapped for this
+    // touch-down (decision still pending), it is the same landing — don't count it twice.
+    if (!f.pendingLanding) f.landings = f.landings + 1;
+    f.pendingLanding = false;
+    f.landed = true;
+    f.shutdown = true;
+    f.touchSet = false; f.touch = ''; f.touchRef = ''; f.touchLz = false;
+    if (!f.dep && !f.depManual && lastLandedIcao()) f.dep = lastLandedIcao();
+    saveFlow(f);
+    stopTimerForShutdown();
+    openFuelBug('post');
+    renderFlow();
+    requestPilotGps(function (pos) {
+      var f = flowState();
+      var lat = pos.coords.latitude, lon = pos.coords.longitude;
+      f.gps = { lat: lat, lon: lon, t: Date.now() }; f.gpsStatus = 'ok';
+      save(LAST_FIX_LS, f.gps);
+      var fix = classifyFix(lat, lon);
+      if (fix) {
+        f.touch = fix.code; f.touchRef = fix.off ? fix.ref : ''; f.touchLz = fix.off; f.touchSet = true;
+        if (!(fuelBug.open && fuelBug.icaoManual)) lockFinalArrival(f, fix.code);
+        if (fuelBug.open && !fuelBug.icaoManual) fuelBug.icao = fix.code;
+        if (fuelBug.open && fix.off && !fuelBug.source) fuelBug.source = 'Company';
+      }
+      saveFlow(f);
+      renderFlow(); renderFuelBug(); renderOpsPreview();
+      if (fix) toast('Shutdown · ' + (fix.off ? fix.ref : fix.code) + ' · flight ended');
+    }, function (err) {
+      var f = flowState();
+      f.gpsStatus = gpsFailStatus(err);
+      // No GPS: keep last known arrival (editable); never crash.
+      if (f.arr) save(LAST_LANDED_LS, f.arr);
+      if (fuelBug.open && !fuelBug.icaoManual && !fuelBug.icao) fuelBug.icao = f.arr || '';
+      saveFlow(f);
+      renderFlow(); renderFuelBug(); renderOpsPreview();
+    }, true);
+  }
+
   function initFlow() {
     if (!$('opsFlowCard')) return;
     // TAKEOFF: GPS request starts inside this tap.
     $('ftStartBtn').addEventListener('click', onTakeoffGps);
     $('landedBtn').addEventListener('click', onLandedTap);
+    $('shutdownBtn').addEventListener('click', onShutdownTap);
+    $('hotRefuelBtn').addEventListener('click', onHotRefuelKeepFlying);
+    $('shutdownEndBtn').addEventListener('click', function () { finishShutdownFromCard(false); });
+    $('logFuelFinishBtn').addEventListener('click', function () { finishShutdownFromCard(true); });
+    $('noFuelFinishBtn').addEventListener('click', function () { fuelBug.gallons = ''; finishShutdownFromCard(true); });
     $('ldgPlus').addEventListener('click', function () { var f = flowState(); f.landings += 1; saveFlow(f); renderFlow(); renderOpsPreview(); });
     $('ldgMinus').addEventListener('click', function () { var f = flowState(); f.landings = Math.max(0, f.landings - 1); saveFlow(f); renderFlow(); renderOpsPreview(); });
     $('addFuelBtn').addEventListener('click', openFuelBug);

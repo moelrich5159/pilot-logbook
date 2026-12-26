@@ -1016,3 +1016,32 @@ body:not(.dark) #entryModal .modalactions .btn.confirming{background:#dc2626;bor
 .lzcode{font-size:1.05rem!important;letter-spacing:0!important}
 .icaorow .lzname{min-height:40px;font-size:.95rem;margin-top:4px}
 .icaorow.lzrow{border-style:dashed}
+
+/* ======================= v34: Hot Refuel vs Shutdown ======================= */
+.landrow{grid-template-columns:1.3fr 1.1fr 1fr}
+.shutdownbtn{min-height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#7f1d1d;border-color:#7f1d1d;color:#fff}
+.shutdownbtn .shutdownmain{font-size:1.45rem;font-weight:900;letter-spacing:.06em}
+.shutdownbtn .shutdownsub{font-size:.72rem;opacity:.9}
+.shutdownbtn.done{background:#374151;border-color:#374151}
+.fuelbughint{margin:0;font-size:.82rem;font-weight:700;color:#cbd5e1}
+.fuelbughint:empty{display:none}
+.fuelbugdecide{grid-template-columns:1fr 1fr}
+.fuelbugdecide .btn{min-height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 6px;border-radius:14px;white-space:normal;line-height:1.15}
+.fuelbugdecide .fbmain{font-size:1.12rem;font-weight:900}
+.fuelbugdecide .fbsub{font-size:.7rem;font-weight:700;opacity:.9}
+.hotrefuelbtn{background:#b45309!important;border-color:#f59e0b!important;color:#fff!important}
+.shutdownendbtn{background:#7f1d1d!important;border-color:#ef4444!important;color:#fff!important}
+.logfuelfinishbtn{background:#166534!important;border-color:#22c55e!important;color:#fff!important}
+.nofuelfinishbtn{background:#0b162a!important;border-color:#5B7A9D!important;color:#fff!important}
+.fuelbug.postshutdown{border-color:#ef4444}
+.fuelbug.postshutdown .fuelbughead strong{color:#fca5a5}
+.matocpill{display:flex;align-items:center;justify-content:center;gap:8px;min-height:34px;padding:5px 12px;border-radius:999px;border:2px solid #5B7A9D;background:#0b162a;color:#cbd5e1;font-size:.82rem;font-weight:800;text-align:center}
+.matocpill.amber,.hudmatoc.amber{border-color:#f59e0b;background:#78350f;color:#fde68a}
+.matocpill.red,.hudmatoc.red{border-color:#ef4444;background:#7f1d1d;color:#fecaca}
+.hudmatoc{margin-top:4px;padding:2px 10px;border-radius:999px;border:1px solid #5B7A9D;font-size:.74rem;font-weight:800;text-align:center;color:#cbd5e1;justify-self:center}
+body:not(.dark) .matocpill{background:#fff;color:#000;border-color:#000}
+body:not(.dark) .matocpill.amber{background:#fef3c7;color:#000;border-color:#b45309}
+body:not(.dark) .matocpill.red{background:#fee2e2;color:#000;border-color:#b91c1c}
+body:not(.dark) .fuelbughint{color:#000}
+body:not(.dark) .nofuelfinishbtn{background:#fff!important;color:#000!important;border-color:#000!important}
+@media (max-width:420px){.landrow{grid-template-columns:1fr 1fr}.landrow .ldgpill{grid-column:1 / -1}.fuelbugdecide{grid-template-columns:1fr}.fuelbugdecide .btn{min-height:72px}}

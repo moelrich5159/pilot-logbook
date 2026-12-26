@@ -48,6 +48,8 @@
       <span class="hudcd hidden" id="hudBugOutCd"></span>
     </div>
   </div>
+  <!-- v34: MATOC continuous flight heads-up: 4.0 hr Hobbs or 2 fuel cycles, whichever first -->
+  <div class="hudmatoc hidden" id="hudMatoc"></div>
 </div>
 <!-- v33: persistent Fire / TFR name strip, sticky directly below the Bug-Out HUD -->
 <div class="firestrip hidden slim" id="fireStrip" role="status" aria-live="polite" aria-label="Active Fire / TFR name">
@@ -365,7 +367,7 @@
       </div>
     </div>
 
-    <!-- v33: Route (ICAO), GPS auto-altitude, Landings / LANDED, FUEL? -->
+    <!-- v33/v34: Route (ICAO), GPS auto-altitude, Landings / LANDED / SHUTDOWN, FUEL? hot refuel vs shutdown -->
     <div class="card opsflowcard" id="opsFlowCard">
       <div class="gpsbanner hidden" id="gpsBanner" role="status">
         <span id="gpsBannerTxt"></span>
@@ -384,8 +386,11 @@
       <div class="routechips" id="opsRouteChips">
         <span class="gpschip" id="opsGpsChip"></span>
       </div>
+      <!-- v34: MATOC continuous-flight heads-up (4.0 hrs Hobbs or 2 fuel cycles, whichever first) -->
+      <div class="matocpill hidden" id="matocPill" role="status" aria-live="polite"></div>
       <div class="landrow">
-        <button type="button" class="btn landedbtn" id="landedBtn"><span class="landedmain">LANDED</span><span class="landedsub">Tap on landing &middot; GPS finds airport</span></button>
+        <button type="button" class="btn landedbtn" id="landedBtn"><span class="landedmain">LANDED</span><span class="landedsub">Touch-down &middot; rotors turning &middot; FUEL?</span></button>
+        <button type="button" class="btn shutdownbtn hidden" id="shutdownBtn"><span class="shutdownmain">SHUTDOWN</span><span class="shutdownsub">End flight &middot; engines off</span></button>
         <div class="ldgpill" id="ldgPill">
           <button type="button" class="ldgstep" id="ldgMinus" aria-label="One less landing">&minus;</button>
           <span class="ldgval"><span class="ldglbl">LANDINGS</span><strong id="ldgCount">0</strong></span>
@@ -406,7 +411,18 @@
             <span class="icaolbl">AIRPORT</span><strong class="icaocode" id="fuelAptCode">&mdash;</strong><span class="icaoname" id="fuelAptName">Tap to pick</span>
           </button>
         </div>
-        <div class="fuelbugactions">
+        <p class="fuelbughint" id="fuelBugHint"></p>
+        <!-- v34: LANDED decision (rotors turning vs shutdown) -->
+        <div class="fuelbugactions fuelbugdecide" id="fuelBugDecide">
+          <button type="button" class="btn hotrefuelbtn" id="hotRefuelBtn"><span class="fbmain">Hot Refuel &mdash; Keep Flying</span><span class="fbsub">Rotors turning &middot; mission continues &middot; timer keeps running</span></button>
+          <button type="button" class="btn shutdownendbtn" id="shutdownEndBtn"><span class="fbmain">Shutdown &mdash; End Flight</span><span class="fbsub">Engines off &middot; stop timer &middot; log flight</span></button>
+        </div>
+        <!-- v34: post-shutdown fuel (flight already ended) -->
+        <div class="fuelbugactions fuelbugdecide hidden" id="fuelBugPost">
+          <button type="button" class="btn logfuelfinishbtn" id="logFuelFinishBtn"><span class="fbmain">Log Fuel &amp; Finish</span><span class="fbsub">Save gallons &middot; go to Log Flight</span></button>
+          <button type="button" class="btn nofuelfinishbtn" id="noFuelFinishBtn"><span class="fbmain">No Fuel &mdash; Finish</span><span class="fbsub">Go to Log Flight</span></button>
+        </div>
+        <div class="fuelbugactions" id="fuelBugEditActions">
           <button type="button" class="btn primary logfuelbtn" id="logFuelBtn">Log Fuel</button>
           <button type="button" class="btn skipfuelbtn" id="skipFuelBtn">No Fuel / Skip</button>
         </div>
