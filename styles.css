@@ -1648,3 +1648,15 @@ body:not(.dark) .sbdialog{background:#fff;color:#0A192F;border-color:#cbd5e1}
 @media (max-width:560px){.lcsigs{grid-template-columns:1fr}.lcfuelrow{grid-template-columns:1fr 1fr}.lcfueltoggle{grid-column:1 / -1}}
 #lcPrintRoot{display:none}
 @media print{body.lc-printing > *:not(#lcPrintRoot){display:none!important}body.lc-printing #lcPrintRoot{display:block!important}}
+
+/* ===== v37.2 Load Calc: waiting-on-HMGB pill, USFS recalculation rules, recalc alert ===== */
+.lcstatus-waiting{background:#f59e0b;color:#000;border-color:#f59e0b;letter-spacing:.02em}
+.lcrules{border:2px solid #f8fafc;border-radius:12px;padding:8px 12px;margin:8px 0;background:#0b162a;color:#fff}
+body:not(.dark) .lcrules{background:#fff;color:#000;border-color:#000}
+.lcrules summary{font-weight:900;cursor:pointer;font-size:.95rem}
+.lcrules ul{margin:6px 0 6px 18px;padding:0}
+.lcrules li{margin:4px 0;font-weight:600;line-height:1.35}
+.lcrulessrc{font-size:.72rem;color:var(--muted);margin-top:4px}
+.lcrecalc{border:3px solid #f59e0b;background:#f59e0b;color:#000;border-radius:12px;padding:10px;margin:8px 0;font-weight:800}
+.lcrecalc .small{font-weight:700;margin:4px 0 8px}
+.lcrecalc .btn{background:#000;color:#fff;border-color:#000}

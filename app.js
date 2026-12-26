@@ -1312,7 +1312,7 @@
     else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
     else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
     var n = state.entries.length;
-    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.1';
+    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.2';
   }
   function readSettingsForm() {
     if ($('sSheetUrl')) state.settings.sheetUrl = $('sSheetUrl').value.trim();
@@ -3597,7 +3597,15 @@
       row.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); checkItem(row.dataset.ck); } });
     });
     Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckrow.ckloadcalc .ckbox'), function (b) {
-      b.addEventListener('click', function (ev) { ev.stopPropagation(); checkItem('loadcalc'); });
+      b.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        // v37.2: completes only when PIC and HMGB have both signed (manager signature required before first flight).
+        if (window.FireBugLoadCalc && typeof window.FireBugLoadCalc.dualSignedToday === 'function' && !window.FireBugLoadCalc.dualSignedToday()) {
+          toast('Load Calc needs both PIC and HMGB signatures before it can be checked off');
+          return;
+        }
+        checkItem('loadcalc');
+      });
     });
     Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckcheck[data-ckbtn]'), function (b) {
       b.addEventListener('click', function (ev) { ev.preventDefault(); checkItem(b.dataset.ckbtn); });
@@ -4947,7 +4955,7 @@
     function ok(pos) { if (finished) return; finished = true; onOk(pos); }
     function fail(err) { if (finished) return; finished = true; onFail(err || { code: 2 }); }
     function stage2(firstErr) {
-      // v37.1 iOS Safari/PWA watchPosition warmup fallback when getCurrentPosition stalls/times out
+      // v37.2 iOS Safari/PWA watchPosition warmup fallback when getCurrentPosition stalls/times out
       var wid = null;
       var wTimer = null;
       function stopWatch() {
@@ -6523,7 +6531,7 @@
     var keepAircraft = $('dutyAircraft') ? $('dutyAircraft').value : '';
     var keepHitch = $('dutyHitch') ? $('dutyHitch').value : '';
     var html = '';
-    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.1</span></div>';
+    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.2</span></div>';
 
     if (!act) {
       html += '<div class="card dutycard" id="dutyStartCard"><h3 class="cardtitle">Start Duty Day</h3>' +
@@ -7214,11 +7222,12 @@
   }
 
 
-  // ======================= v37.1 Enhancements Wiring =======================
+  // ======================= v37.2 Enhancements Wiring =======================
   function initV37() {
     window.HLog = window.HLog || {};
     window.HLog.showView = showView;
     window.HLog.checkChecklistItem = checkItem;
+    window.HLog.renderChecklist = renderChecklist;
     window.HLog.getOneShotGps = function (onOk, onErr) {
       if (typeof requestPilotGps === 'function') requestPilotGps(onOk, onErr, true);
       else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(onOk, onErr, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });

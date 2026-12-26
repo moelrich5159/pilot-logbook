@@ -1,4 +1,4 @@
-/* Fire Bug v37.1 — Digital Interagency Helicopter Load Calculation
+/* Fire Bug v37.2 — Digital Interagency Helicopter Load Calculation
  * USFS/OAS Attachment 11 — OAS-67 / FS 5700-17 (11/03).
  *
  * SAFETY: Fire Bug never computes, guesses or looks up hover-ceiling performance.
@@ -246,6 +246,52 @@
   function isLocked(c) { return c.status === 'locked'; }
   function isPicSigned(c) { return c.status === 'pic' || c.status === 'locked'; }
 
+  // ---------------- v37.2: verified recalculation rules ----------------
+  var RULES_HTML = '<details class="lcrules" id="lcRules" open><summary>When a New Load Calc Is Required (USFS / Interagency)</summary>' +
+    '<ul>' +
+    '<li><strong>Daily:</strong> a load calculation must be completed daily, and it must be signed by <strong>both the pilot and the government representative (HMGB)</strong>.</li>' +
+    '<li><strong>Temperature:</strong> new calculation when temperature changes by <strong>&plusmn;5&deg;C</strong>.</li>' +
+    '<li><strong>Altitude:</strong> new calculation when elevation / pressure altitude changes by <strong>&plusmn;1,000 ft</strong>.</li>' +
+    '<li><strong>Operating weight:</strong> new calculation when the Helicopter Operating Weight changes &mdash; Equipped Weight, flight crew weight, or fuel load.</li>' +
+    '<li><strong>Fuel burn:</strong> using extra payload from fuel burned at the same temperature and elevation must be documented on a load calculation or manifest, with the current fuel load from the pilot.</li>' +
+    '</ul>' +
+    '<div class="lcrulessrc">Sources: 2026 USFS MATOC Attachment 11 (OAS-67 / FS 5700-17) Instructions; MATOC B.4(d)(31) (original signed PIC and manager load calculation required on site); NWCG Standards for Helicopter Operations, PMS 510 (May 2023), Ch. 7 &ldquo;Frequency of Completion&rdquo; and &ldquo;Mutual Responsibility&rdquo;, Exhibit 7.1.</div>' +
+    '</details>';
+
+  function todayLockedCard(tail) {
+    var s = store(), best = null;
+    s.cards.forEach(function (c) {
+      if (c.tail !== tail || c.status !== 'locked' || c.date !== todayISO()) return;
+      if (!best || String(c.updatedAt) > String(best.updatedAt)) best = c;
+    });
+    return best;
+  }
+  function briefExceeds(signed) {
+    var b = brief();
+    if (!b || !signed) return [];
+    var signedAt = (signed.hmgbSig && signed.hmgbSig.at) || signed.updatedAt;
+    if (!(b.at && signedAt && String(b.at) > String(signedAt))) return [];
+    var hits = [];
+    [['depPA', 'Dep PA', 1000, 'ft'], ['destPA', 'Dest/Fire PA', 1000, 'ft'], ['depOAT', 'Dep Temp', 5, '&deg;C'], ['destOAT', 'Dest/Fire Temp', 5, '&deg;C']].forEach(function (f) {
+      var bv = numOrNull(b[f[0]]), sv = numOrNull(signed[f[0]]);
+      if (bv === null || sv === null) return;
+      var d = bv - sv;
+      if (Math.abs(d) >= f[2]) hits.push(f[1] + ' ' + sv + ' &rarr; ' + bv + ' (' + (d > 0 ? '+' : '') + Math.round(d) + f[3] + ')');
+    });
+    return hits;
+  }
+  function recalcBannerHtml(tail) {
+    var signed = todayLockedCard(tail);
+    var w = store().working[tail];
+    // Already started the updated card from this signed card: don't keep nagging.
+    if (w && signed && w.updatedFrom === signed.id) return '';
+    var hits = briefExceeds(signed);
+    if (!hits.length) return '';
+    return '<div class="lcrecalc" id="lcRecalcBanner" role="alert"><strong>New Load Calc Required &mdash; PA/Temp exceeded USFS threshold</strong>' +
+      '<div class="small">HMGB brief posted ' + esc(stamp(brief().at)) + ' vs signed card: ' + hits.join(' · ') + '. Rule: &plusmn;1,000 ft or &plusmn;5&deg;C.</div>' +
+      '<button type="button" class="btn primary lcwide" data-lc-act="startUpdated">Start Updated Load Calc</button></div>';
+  }
+
   // ---------------- rendering: pilot card ----------------
   function inp(c, field, label, opts) {
     opts = opts || {};
@@ -366,6 +412,8 @@
     html += '<div class="lclineout lcemph"><span>6 OPERATING WEIGHT (3 + 4 + 5)</span><strong data-lc-out="operating" data-lc-task-line="4">' + fmtLb(m.operating) + '</strong></div>';
 
     html += '<div class="lcsafe" id="lcSafetyNote">⚠ ' + SAFETY_NOTE + ' Fire Bug does not calculate hover performance.</div>';
+    html += recalcBannerHtml(c.tail);
+    html += RULES_HTML;
 
     html += '<div class="tablewrap lcscroll"><table class="lctable"><thead><tr><th></th><th colspan="2">Non-Jettisonable</th><th>Jettisonable</th></tr>' +
       '<tr><th>LINE</th><th>HIGE</th><th>HOGE</th><th>HOGE-J</th></tr></thead><tbody>' +
@@ -430,7 +478,7 @@
     if (!expanded) {
       var c0 = null;
       try { c0 = store().working[activeTail()]; } catch (e) {}
-      slot.innerHTML = '<div class="lclaunch"><button type="button" class="btn primary lcwide" id="lcOpenBtn" data-lc-act="open">Open Load Calc</button>' +
+      slot.innerHTML = recalcBannerHtml(activeTail()) + '<div class="lclaunch"><button type="button" class="btn primary lcwide" id="lcOpenBtn" data-lc-act="open">Open Load Calc</button>' +
         (c0 ? '<span class="lcstatus lcstatus-' + esc(c0.status) + '">' + statusLabel(c0) + '</span>' : '') + '</div>';
       return;
     }
@@ -511,13 +559,29 @@
     }
     if (row) row.classList.add('hidden');
   }
+  function checklistDone() { var c = load(CK_LS, null) || {}; return !!(c.done && c.done.loadcalc); }
+  function unmarkPreflight() {
+    var c = load(CK_LS, null) || {};
+    if (!(c.done && c.done.loadcalc)) return;
+    delete c.done.loadcalc;
+    save(CK_LS, c);
+    if (window.HLog && typeof window.HLog.renderChecklist === 'function') window.HLog.renderChecklist();
+    else { var row = document.querySelector('#view-fuel .ckrow[data-ck="loadcalc"]'); if (row) row.classList.remove('hidden'); }
+  }
+  // v37.2: the Pre-Flight item completes only when BOTH PIC and HMGB have signed today's card for the active tail.
+  function syncPreflightGate() {
+    var c = store().working[activeTail()];
+    if (c && c.status === 'locked' && c.date === todayISO()) { if (!checklistDone()) markPreflightDone(); }
+    else if (checklistDone()) unmarkPreflight();
+  }
   function refreshPreflightBadge() {
+    syncPreflightGate();
     var badge = $('preLoadCalcStatus');
     if (!badge) return;
     var c = store().working[activeTail()];
     // Only touch the DOM when something actually changed: this runs from a MutationObserver on the checklist.
     if (c && c.status !== 'draft') {
-      var txt = statusLabel(c), cls = 'lcstatus lcstatus-' + c.status;
+      var txt = c.status === 'pic' ? 'WAITING ON HMGB SIGNATURE' : statusLabel(c), cls = 'lcstatus lcstatus-' + c.status + (c.status === 'pic' ? ' lcstatus-waiting' : '');
       if (badge.textContent !== txt) badge.textContent = txt;
       if (badge.className !== cls) badge.className = cls;
       if (badge.hidden) badge.hidden = false;
@@ -746,7 +810,8 @@
     Object.keys(s.working).forEach(function (t) { var c = s.working[t]; if (c.status === 'draft') applyBriefDefaults(c); });
     saveStore(s);
     renderBase();
-    if (expanded) renderPilot();
+    renderPilot();
+    refreshPreflightBadge();
     toast('Load Calc brief posted to all ships');
   }
 
@@ -800,7 +865,6 @@
     c.status = 'pic';
     saveWorking(c);
     archiveCard(c);
-    markPreflightDone();
     renderPilot();
     refreshPreflightBadge();
     renderBase();
@@ -817,8 +881,28 @@
     syncWorkingFromArchive(c);
     renderBase();
     if (expanded) renderPilot();
+    markPreflightDone();
     refreshPreflightBadge();
     toast('Dual signed — Load Calc locked');
+  }
+
+  function startUpdated(c) {
+    var signed = todayLockedCard(c.tail) || c;
+    var s = store();
+    var fresh = blankCard(c.tail);
+    carryOver(fresh, signed);
+    fresh.carriedFrom = signed.date || '';
+    if (!fresh.model) fresh.model = activeModel(c.tail);
+    var b = brief();
+    if (b) ['depPA', 'depOAT', 'destPA', 'destOAT'].forEach(function (f) { if (b[f] !== '' && b[f] !== undefined) fresh[f] = b[f]; });
+    fresh.updatedFrom = signed.id;
+    s.working[c.tail] = fresh;
+    saveStore(s);
+    expanded = true;
+    currentTail = c.tail;
+    renderPilot();
+    refreshPreflightBadge();
+    toast('Updated Load Calc started — re-enter Computed Gross Weight from the RFM / RFMS');
   }
 
   function newDaily(c) {
@@ -843,6 +927,7 @@
     ev.preventDefault();
     var act = b.dataset.lcAct;
     if (act === 'open') { openCard(true); return; }
+    if (!currentTail) currentTail = activeTail();
     var c = workingCard(currentTail);
     if (act === 'collapse') { expanded = false; renderPilot(); return; }
     if (act === 'fuelMode') { if (isPicSigned(c)) return; c.fuelMode = b.dataset.mode; saveWorking(c); renderPilot(); return; }
@@ -862,6 +947,7 @@
     if (act === 'signHmgb') { signHmgb($('lcSlot'), c); return; }
     if (act === 'reopen') { c.status = 'draft'; c.picSig = null; saveWorking(c); renderPilot(); refreshPreflightBadge(); renderBase(); return; }
     if (act === 'newDay') { newDaily(c); return; }
+    if (act === 'startUpdated') { startUpdated(c); return; }
     if (act === 'print') { printCard(c); return; }
     if (act === 'share') { shareCard(c); return; }
     if (act === 'copy') { copyText(summaryText(c), 'Load Calc summary copied'); return; }
@@ -966,6 +1052,7 @@
     summaryText: function () { return summaryText(workingCard(currentTail || activeTail())); },
     printHtml: function () { return printHtml(workingCard(currentTail || activeTail())); },
     working: function () { return workingCard(currentTail || activeTail()); },
+    dualSignedToday: function () { var c = store().working[activeTail()]; return !!(c && c.status === 'locked' && c.date === todayISO()); },
     store: store,
     brief: brief,
     SAFETY_NOTE: SAFETY_NOTE
