@@ -917,7 +917,7 @@
     if (e.syncedAt && state.deleted.indexOf(id) < 0) state.deleted.push(id);
     persistEntries();
     closeModal();
-    renderHistory(); renderTotals(); if (typeof renderLimits === 'function') renderLimits(); updateSyncPill();
+    renderHistory(); renderTotals(); if (typeof renderLimits === 'function') renderLimits(); if (typeof renderDuty === 'function') renderDuty(); if (typeof renderMatocLimit === 'function') renderMatocLimit(); updateSyncPill();
     toast('Flight deleted' + (e.syncedAt && syncConfigured() ? ' · will be removed from Google Sheet on next sync' : ''));
     if (e.syncedAt && syncConfigured() && state.settings.autoSync && navigator.onLine) syncPending(true);
   }
