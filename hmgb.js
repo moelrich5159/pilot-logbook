@@ -1028,8 +1028,23 @@
     else if (act === 'billCopy') { copyText(billingText(), 'Billing summary copied'); }
   }
 
+  // v36.4: Cockpit Frequency Card sync with Helibase / Incident Comms
+  function activeComms() {
+    var b = base(); var f = fire();
+    var rows = f && f.comms && Array.isArray(f.comms.rows) ? f.comms.rows : [];
+    return { baseId: b ? b.id : '', fireId: f ? f.id : '', baseName: b ? b.name : '', fireName: f ? f.name : '', rows: JSON.parse(JSON.stringify(rows)), updatedAt: f && f.comms ? f.comms.updatedAt : '' };
+  }
+  function savePilotComms(rows) {
+    var f = fire(); if (!f) return false;
+    var sc = scratchRows(f);
+    sc.rows = JSON.parse(JSON.stringify(rows || []));
+    sc.copiedAt = nowISO();
+    persist();
+    return true;
+  }
+
   window.FBHmgb = {
-    init: init, render: render, store: store, parseQrPayload: parseQrPayload, baseQrPayload: baseQrPayload, crewQrPayload: crewQrPayload,
+    init: init, activeComms: activeComms, savePilotComms: savePilotComms, render: render, store: store, parseQrPayload: parseQrPayload, baseQrPayload: baseQrPayload, crewQrPayload: crewQrPayload,
     importQr: importQr, managerQrPayload: managerQrPayload, accessLevel: accessLevel, opHandle: opHandle, kmlFor: kmlFor, gpxFor: gpxFor, billingCalc: billingCalc, billingCsv: billingCsv, preuseStats: preuseStats, findItemByLabel: findItemByLabel
   };
 })();

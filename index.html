@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Fire Bug">
 <meta name="theme-color" content="#060c18">
-<link rel="stylesheet" href="./styles.css?v=36.3">
+<link rel="stylesheet" href="./styles.css?v=36.4">
 </head>
 <body class="dark">
 <div class="demobanner hidden" id="demoBanner" role="status">
@@ -309,13 +309,70 @@
       </div>
       <div class="demostatus" id="demoElapsedStatus">Simulated elapsed since Start Fuel: not started</div>
     </div>
-    <button type="button" class="btn gpsconvopen" id="gpsConvertBtn">&#8853; GPS Convert <span>Garmin &amp; ForeFlight formats</span></button>
+
+    <!-- v36.4: primary TAKEOFF -> LAND / SHUTDOWN state card, top of Flight Ops -->
+    <div class="card flighttimercard flightstatecard" id="flightTimerCard">
+      <div class="gpsbanner hidden" id="gpsBanner" role="status">
+        <span id="gpsBannerTxt"></span>
+        <button type="button" class="btn small gpsretry" id="gpsRetryBtn">Retry GPS</button>
+      </div>
+      <div class="routebar" id="opsRouteBar">
+        <button type="button" class="icaoBtn" id="opsFromBtn" data-icao-target="dep" aria-label="Departure airport">
+          <span class="icaolbl">FROM</span><strong class="icaocode" id="opsFromCode">&mdash;</strong><span class="icaoname" id="opsFromName">Tap to pick</span>
+        </button>
+        <span class="routearrow" aria-hidden="true">&rarr;</span>
+        <button type="button" class="icaoBtn" id="opsToBtn" data-icao-target="arr" aria-label="Destination airport">
+          <span class="icaolbl">TO</span><strong class="icaocode" id="opsToCode">&mdash;</strong><span class="icaoname" id="opsToName">Tap to pick</span>
+        </button>
+        <button type="button" class="btn small newhitchbtn" id="newHitchBtn" title="Clear last-landed rollover for a new hitch">New Hitch</button>
+      </div>
+      <div class="routechips" id="opsRouteChips">
+        <span class="gpschip" id="opsGpsChip"></span>
+      </div>
+      <div class="matocpill hidden" id="matocPill" role="status" aria-live="polite"></div>
+      <div class="ftidle" id="ftIdle">
+        <button type="button" class="btn ftstart" id="ftStartBtn">
+          <span class="ftstartmain">TAKEOFF</span>
+          <span class="ftstartsub">Tap at lift-off &middot; stamps local time &amp; starts flight time</span>
+        </button>
+        <button type="button" class="btn ftsetbtn" id="ftSetTakeoffBtn">Or enter Takeoff Time (HH:MM)</button>
+      </div>
+      <div class="ftrunning hidden" id="ftRunning">
+        <div class="fthead"><span class="ftlabel">IN FLIGHT &middot; FLIGHT TIME</span><span class="ftlive" id="ftLiveTag">LIVE</span></div>
+        <div class="fttally" id="ftTally">0m 00s</div>
+        <div class="ftmeta">
+          <span class="fthrs" id="ftHrs">0.0 hrs</span>
+          <span class="ftwheels" id="ftWheels">Takeoff --:-- LCL</span>
+          <button type="button" class="btn fteditto" id="ftEditTakeoffBtn" aria-label="Edit Takeoff Time">Edit</button>
+        </div>
+      </div>
+      <div class="ftlandwrap" id="ftLandWrap">
+      <div class="landrow">
+        <button type="button" class="btn landedbtn" id="landedBtn"><span class="landedmain">LAND</span><span class="landedsub">Hot Refuel / Interim</span></button>
+        <button type="button" class="btn shutdownbtn hidden" id="shutdownBtn"><span class="shutdownmain">SHUTDOWN</span><span class="shutdownsub">End Sortie &middot; engines off</span></button>
+        <div class="ldgpill" id="ldgPill">
+          <button type="button" class="ldgstep" id="ldgMinus" aria-label="One less landing">&minus;</button>
+          <span class="ldgval"><span class="ldglbl">LANDINGS</span><strong id="ldgCount">0</strong></span>
+          <button type="button" class="ldgstep" id="ldgPlus" aria-label="One more landing">+</button>
+        </div>
+      </div>
+      </div>
+      <div class="ftstopped hidden" id="ftStopped">
+        <div class="ftdone" id="ftDone">Flight Complete</div>
+        <div class="ftactions ftactions3">
+          <button type="button" class="btn ftresume" id="ftResumeBtn">Resume</button>
+          <button type="button" class="btn fteditto" id="ftEditStoppedBtn">Edit Takeoff</button>
+          <button type="button" class="btn ftnew" id="ftNewBtn">New Flight</button>
+          <button type="button" class="btn ftreset" id="ftResetBtn">Reset</button>
+        </div>
+      </div>
+    </div>
 
     <!-- PHASE 1: PRE-FLIGHT (disappearing checklist) -->
     <div class="card phasecard" id="preflightCard">
-      <div class="phasehead" id="preFullHead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 8</span></div>
+      <div class="phasehead" id="preFullHead"><h3 class="cardtitle">Phase 1 &middot; Pre-Flight</h3><span class="phasecount" id="preCount">0 / 9</span></div>
       <div class="presummary hidden" id="preSummaryBar">
-        <span class="presumtxt" id="preSummaryTxt">&#10003; Pre-Flight 8/8</span>
+        <span class="presumtxt" id="preSummaryTxt">&#10003; Pre-Flight 9/9</span>
         <div class="presumrigs">
           <button type="button" class="presumpill" id="preSumBucket" aria-pressed="false">Bucket</button>
           <button type="button" class="presumpill" id="preSumTanked" aria-pressed="false">Tanked</button>
@@ -338,6 +395,12 @@
         </div>
         <div class="ckrow" data-ck="runup" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Run-Up</span></div>
         <div class="ckrow" data-ck="following" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Flight Following</span></div>
+        <div class="ckrow ckfreq" data-ck="freqs">
+          <span class="ckbox" aria-hidden="true"></span>
+          <span class="cklabel">Frequencies Verified / Loaded</span>
+          <div class="ckfreqprev" id="preFreqPreview" aria-live="polite"></div>
+          <button type="button" class="btn small ckfreqbtn" id="preFreqReviewBtn" data-cockpit-jump="freqs">Review / Update Freqs</button>
+        </div>
       </div>
       <div class="missionchecks premission" id="preMissionChecks">
         <label class="missioncheck"><input type="checkbox" id="opsBucketChk"><span>Long Line / Bucket</span></label>
@@ -345,68 +408,9 @@
       </div>
     </div>
 
-    <!-- Takeoff / Live Flight Timer (v28) -->
-    <div class="card flighttimercard" id="flightTimerCard">
-      <div class="ftidle" id="ftIdle">
-        <button type="button" class="btn ftstart" id="ftStartBtn">
-          <span class="ftstartmain">TAKEOFF</span>
-          <span class="ftstartsub">Tap at lift-off &middot; stamps local time &amp; starts clock</span>
-        </button>
-        <button type="button" class="btn ftsetbtn" id="ftSetTakeoffBtn">Or enter Takeoff Time (HH:MM)</button>
-      </div>
-      <div class="ftrunning hidden" id="ftRunning">
-        <div class="fthead"><span class="ftlabel">FLIGHT TIMER</span><span class="ftlive" id="ftLiveTag">LIVE</span></div>
-        <div class="fttally" id="ftTally">0m 00s</div>
-        <div class="ftmeta">
-          <span class="fthrs" id="ftHrs">0.0 hrs</span>
-          <span class="ftwheels" id="ftWheels">Takeoff --:-- LCL</span>
-          <button type="button" class="btn fteditto" id="ftEditTakeoffBtn" aria-label="Edit Takeoff Time">Edit</button>
-        </div>
-        <div class="ftactions">
-          <button type="button" class="btn ftend" id="ftEndBtn">End Flight</button>
-          <button type="button" class="btn ftreset" id="ftResetBtn">Reset</button>
-        </div>
-      </div>
-      <div class="ftstopped hidden" id="ftStopped">
-        <div class="ftdone" id="ftDone">Flight Complete</div>
-        <div class="ftactions ftactions3">
-          <button type="button" class="btn ftresume" id="ftResumeBtn">Resume</button>
-          <button type="button" class="btn fteditto" id="ftEditStoppedBtn">Edit Takeoff</button>
-          <button type="button" class="btn ftnew" id="ftNewBtn">New Flight</button>
-        </div>
-      </div>
-    </div>
-
     <!-- v33/v34: Route (ICAO), GPS auto-altitude, Landings / LANDED / SHUTDOWN, FUEL? hot refuel vs shutdown -->
     <div class="card opsflowcard" id="opsFlowCard">
-      <div class="gpsbanner hidden" id="gpsBanner" role="status">
-        <span id="gpsBannerTxt"></span>
-        <button type="button" class="btn small gpsretry" id="gpsRetryBtn">Retry GPS</button>
-      </div>
-      <div class="routebar" id="opsRouteBar">
-        <button type="button" class="icaoBtn" id="opsFromBtn" data-icao-target="dep" aria-label="Departure airport">
-          <span class="icaolbl">FROM</span><strong class="icaocode" id="opsFromCode">&mdash;</strong><span class="icaoname" id="opsFromName">Tap to pick</span>
-        </button>
-        <span class="routearrow" aria-hidden="true">&rarr;</span>
-        <button type="button" class="icaoBtn" id="opsToBtn" data-icao-target="arr" aria-label="Destination airport">
-          <span class="icaolbl">TO</span><strong class="icaocode" id="opsToCode">&mdash;</strong><span class="icaoname" id="opsToName">Tap to pick</span>
-        </button>
-        <button type="button" class="btn small newhitchbtn" id="newHitchBtn" title="Clear last-landed rollover for a new hitch">New Hitch</button>
-      </div>
-      <div class="routechips" id="opsRouteChips">
-        <span class="gpschip" id="opsGpsChip"></span>
-      </div>
       <!-- v34: MATOC continuous-flight heads-up (4.0 hrs Hobbs or 2 fuel cycles, whichever first) -->
-      <div class="matocpill hidden" id="matocPill" role="status" aria-live="polite"></div>
-      <div class="landrow">
-        <button type="button" class="btn landedbtn" id="landedBtn"><span class="landedmain">LANDED</span><span class="landedsub">Touch-down &middot; rotors turning &middot; FUEL?</span></button>
-        <button type="button" class="btn shutdownbtn hidden" id="shutdownBtn"><span class="shutdownmain">SHUTDOWN</span><span class="shutdownsub">End flight &middot; engines off</span></button>
-        <div class="ldgpill" id="ldgPill">
-          <button type="button" class="ldgstep" id="ldgMinus" aria-label="One less landing">&minus;</button>
-          <span class="ldgval"><span class="ldglbl">LANDINGS</span><strong id="ldgCount">0</strong></span>
-          <button type="button" class="ldgstep" id="ldgPlus" aria-label="One more landing">+</button>
-        </div>
-      </div>
       <div class="fuelbug hidden" id="fuelBug" role="dialog" aria-labelledby="fuelBugTitle">
         <div class="fuelbughead"><strong id="fuelBugTitle">FUEL?</strong><span class="fuelbugapt" id="fuelBugApt"></span></div>
         <div class="fuelsrcrow" id="fuelSrcRow">
@@ -442,10 +446,99 @@
     </div>
 
     <!-- PHASE 2: IN-FLIGHT -->
-    <div class="phasebanner" id="inflightBanner">Phase 2 &middot; In-Flight</div>
+    <button type="button" class="phasebanner cockpitjump" id="inflightBanner" data-cockpit-jump="fuel">Phase 2 &middot; In-Flight &middot; Fuel Check, Dips &amp; Drops, Freqs &amp; GPS are on the Cockpit tab &#8250;</button>
 
-    <!-- Instant Fuel Check -->
-    <div class="card fuelcard" id="fuelCheckCard">
+    <!-- PHASE 3: POST-FLIGHT & CLOSEOUT (disappearing checklist) -->
+    <div class="card phasecard" id="postflightCard">
+      <div class="phasehead"><h3 class="cardtitle">Phase 3 &middot; Post-Flight &amp; Closeout</h3><span class="phasecount" id="postCount">0 / 5</span></div>
+      <div class="cklist" id="postList">
+        <div class="ckrow" data-ck="shutdown" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Shutdown</span></div>
+        <div class="ckrow" data-ck="postflight" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Post-Flight</span></div>
+        <div class="ckrow ckhobbs" data-ck="endHobbs">
+          <span class="cklabel">Ending Hobbs</span>
+          <button type="button" class="fueltile ckhobstile" id="opsHobbsEndTile" data-kp="hobbsEnd" aria-label="End Hobbs">
+            <span class="tv" id="opsHobbsEndDisp">&mdash;</span>
+            <span class="tu" id="opsEndHobbsSub">tap to enter</span>
+          </button>
+          <button type="button" class="ckcheck" data-ckbtn="endHobbs" aria-label="Confirm Ending Hobbs">&#10003;</button>
+        </div>
+        <p class="muted small hobbsnote hidden" id="opsHobbsNote"></p>
+        <div class="ckrow" data-ck="aclog" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">A/C Logbook Entry</span></div>
+        <div class="ckrow" data-ck="closeout" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Flight Closeout</span></div>
+      </div>
+    </div>
+
+    <!-- BOTTOM: Aircraft & Tail strip (collapsed pill by default, 1-tap expand) -->
+    <div class="card opsstrip" id="opsAircraftCard">
+      <div class="opsacbar" id="opsAcSummaryBar">
+        <div class="opsacinfo">
+          <span class="opsaclbl">AIRCRAFT</span>
+          <strong class="opsacval" id="opsAcSummaryVal">S-70</strong>
+          <span class="ftpills compact hidden" id="opsFtPillCompact" aria-live="polite"><strong id="opsFlightTimeCompact">&mdash;</strong> hrs</span>
+        </div>
+        <button type="button" class="btn small opsacbtn" id="opsAcToggleBtn" aria-expanded="false">Change</button>
+      </div>
+      <div class="opsacbody hidden" id="opsAcBody">
+      <div class="opsstriprow">
+        <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
+        <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
+        <div class="ftpills hidden" id="opsFtPill" aria-live="polite"><span class="l">Flight Time</span><strong id="opsFlightTime">&mdash;</strong><span class="u">hrs</span></div>
+      </div>
+      <div class="hidden" id="opsCustomTypeRow">
+        <div class="inline">
+          <input type="text" id="opsCustomTypeInput" placeholder="New aircraft type">
+          <button type="button" class="btn small" id="opsAddCustomTypeBtn">Add</button>
+        </div>
+      </div>
+      <div class="hidden" id="opsNewTailRow">
+        <div class="inline">
+          <input type="text" id="opsNewTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
+          <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
+        </div>
+      </div>
+      </div>
+      <input type="hidden" id="opsHobbsStart">
+      <input type="hidden" id="opsHobbsEnd">
+    </div>
+
+
+    <!-- Log This Flight -->
+    <div class="card" id="opsLogCard">
+      <h3 class="cardtitle">Log This Flight</h3>
+      <div class="opspreview" id="opsPreview" aria-live="polite"></div>
+      <button type="button" class="mtnpill" id="opsMountainBtn" aria-pressed="false"><span class="mtnname" id="opsMountainLabel">Mountain (14 CFR 95)</span><span class="mtnwhy" id="opsMountainWhy">Auto: altitude &ge; 5,000 ft or Part 95 GPS &middot; tap to change</span></button>
+      <div class="formwarn hidden" id="opsLogWarn"></div>
+      <button type="button" class="btn primary bigbtn opslogbtn" id="opsLogBtn">Log Flight</button>
+      <div class="btnrow">
+        <button type="button" class="btn" id="opsEditBtn">Edit in Log Flight</button>
+        <button type="button" class="btn hidden" id="dipSendBtn" aria-hidden="true" tabindex="-1">Edit in Log Flight</button>
+      </div>
+    </div>
+
+    <!-- VERY BOTTOM: Completed Checklist reference drawer -->
+    <details class="card ckdrawer" id="ckDrawer">
+      <summary id="ckSummary">Completed Checklist (0 / 14) &#9662;</summary>
+      <div id="ckDoneList" class="ckdonelist"></div>
+      <button type="button" class="btn ckreset" id="ckResetBtn">Reset Checklist</button>
+    </details>
+  </section>
+
+
+  <!-- ======================= GPS COORDINATE CONVERTER (v17, sub-view of Flight Ops) ======================= -->
+
+
+  <!-- ======================= COCKPIT (v36.4): Fuel Check, Dips & Drops, Frequency Card, GPS Converter ======================= -->
+  <section class="view" id="view-cockpit" aria-labelledby="cockpitTitle">
+    <div class="viewhead"><h2 id="cockpitTitle">Cockpit</h2><span class="offlinepill">OFFLINE OK</span></div>
+    <div class="cockpitjumps" id="cockpitJumps" role="navigation" aria-label="Cockpit tools">
+      <button type="button" class="cockpitjumpbtn" data-cockpit-jump="fuel">Fuel</button>
+      <button type="button" class="cockpitjumpbtn" data-cockpit-jump="dips">Dips &amp; Drops</button>
+      <button type="button" class="cockpitjumpbtn" data-cockpit-jump="freqs">Freqs</button>
+      <button type="button" class="cockpitjumpbtn" data-cockpit-jump="gps">GPS</button>
+    </div>
+    <div class="cockpitflight" id="cockpitFlightStrip" aria-live="polite"></div>
+
+    <div class="card fuelcard" id="fuelCheckCard" data-cockpit-anchor="fuel">
       <div class="fuelhead">
         <h3 class="cardtitle">Instant Fuel Check</h3>
         <span class="elapsedbadge" id="fbElapsedBadge">Not started</span>
@@ -532,8 +625,7 @@
       <input type="hidden" id="fbAlt">
     </div>
 
-    <!-- Active Fire Sortie -->
-    <div class="card" id="dipCard">
+    <div class="card" id="dipCard" data-cockpit-anchor="dips">
       <h3 class="cardtitle">Active Fire Sortie</h3>
       <div class="savedpick">
         <label class="field"><span>Fire Name</span><select id="dipFire" aria-label="Fire Name"></select></label>
@@ -561,7 +653,7 @@
         <div class="dipcount" id="dipCount">0</div>
         <div class="dipcountlbl">Dips &amp; Drops &middot; <span id="dipHookCount">0</span> hooks</div>
       </div>
-      <button type="button" class="btn dipbtn" id="dipAddBtn">+1 DIP &amp; DROP</button>
+      <button type="button" class="btn dipbtn" id="dipAddBtn">+1 DROP</button>
       <div class="btnrow dipminor">
         <button type="button" class="btn" id="dipUndoBtn">Undo (&minus;1)</button>
         <button type="button" class="btn" id="dipHookBtn">+1 Hook</button>
@@ -573,86 +665,24 @@
         <button type="button" class="btn" id="dipResetBtn">Reset Sortie</button>
       </div>
     </div>
-
-    <!-- PHASE 3: POST-FLIGHT & CLOSEOUT (disappearing checklist) -->
-    <div class="card phasecard" id="postflightCard">
-      <div class="phasehead"><h3 class="cardtitle">Phase 3 &middot; Post-Flight &amp; Closeout</h3><span class="phasecount" id="postCount">0 / 5</span></div>
-      <div class="cklist" id="postList">
-        <div class="ckrow" data-ck="shutdown" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Shutdown</span></div>
-        <div class="ckrow" data-ck="postflight" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Post-Flight</span></div>
-        <div class="ckrow ckhobbs" data-ck="endHobbs">
-          <span class="cklabel">Ending Hobbs</span>
-          <button type="button" class="fueltile ckhobstile" id="opsHobbsEndTile" data-kp="hobbsEnd" aria-label="End Hobbs">
-            <span class="tv" id="opsHobbsEndDisp">&mdash;</span>
-            <span class="tu" id="opsEndHobbsSub">tap to enter</span>
-          </button>
-          <button type="button" class="ckcheck" data-ckbtn="endHobbs" aria-label="Confirm Ending Hobbs">&#10003;</button>
-        </div>
-        <p class="muted small hobbsnote hidden" id="opsHobbsNote"></p>
-        <div class="ckrow" data-ck="aclog" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">A/C Logbook Entry</span></div>
-        <div class="ckrow" data-ck="closeout" role="button" tabindex="0"><span class="ckbox" aria-hidden="true"></span><span class="cklabel">Flight Closeout</span></div>
+    <div class="card freqcard" id="freqCard" data-cockpit-anchor="freqs">
+      <div class="freqhead">
+        <h3 class="cardtitle">Frequency Card</h3>
+        <span class="freqsrc" id="freqSrc"></span>
       </div>
+      <p class="muted small freqscope" id="freqScope"></p>
+      <div class="freqlist" id="freqList"></div>
+      <div class="btnrow freqactions">
+        <button type="button" class="btn primary" id="freqEditBtn" aria-pressed="false">Edit Freqs</button>
+        <button type="button" class="btn" id="freqAddBtn">+ Add Freq</button>
+        <button type="button" class="btn hidden" id="freqReloadBtn">Reload from Incident Comms</button>
+      </div>
+      <p class="muted small">Update anytime &mdash; loaded from Helibase / Incident Comms, or type your own from the IAP, Air Attack or briefing. Saved on this phone.</p>
     </div>
+    <div class="card cockpitgpscard" data-cockpit-anchor="gps">
 
-    <!-- BOTTOM: Aircraft & Tail strip (collapsed pill by default, 1-tap expand) -->
-    <div class="card opsstrip" id="opsAircraftCard">
-      <div class="opsacbar" id="opsAcSummaryBar">
-        <div class="opsacinfo">
-          <span class="opsaclbl">AIRCRAFT</span>
-          <strong class="opsacval" id="opsAcSummaryVal">S-70</strong>
-          <span class="ftpills compact hidden" id="opsFtPillCompact" aria-live="polite"><strong id="opsFlightTimeCompact">&mdash;</strong> hrs</span>
-        </div>
-        <button type="button" class="btn small opsacbtn" id="opsAcToggleBtn" aria-expanded="false">Change</button>
-      </div>
-      <div class="opsacbody hidden" id="opsAcBody">
-      <div class="opsstriprow">
-        <label class="field"><span>Aircraft Type</span><select id="opsType"></select></label>
-        <label class="field"><span>Tail / Reg</span><select id="opsTail"></select></label>
-        <div class="ftpills hidden" id="opsFtPill" aria-live="polite"><span class="l">Flight Time</span><strong id="opsFlightTime">&mdash;</strong><span class="u">hrs</span></div>
-      </div>
-      <div class="hidden" id="opsCustomTypeRow">
-        <div class="inline">
-          <input type="text" id="opsCustomTypeInput" placeholder="New aircraft type">
-          <button type="button" class="btn small" id="opsAddCustomTypeBtn">Add</button>
-        </div>
-      </div>
-      <div class="hidden" id="opsNewTailRow">
-        <div class="inline">
-          <input type="text" id="opsNewTailInput" placeholder="New tail / reg, e.g. N123AB" autocapitalize="characters">
-          <button type="button" class="btn small" id="opsAddTailBtn">Add</button>
-        </div>
-      </div>
-      </div>
-      <input type="hidden" id="opsHobbsStart">
-      <input type="hidden" id="opsHobbsEnd">
-    </div>
-
-
-    <!-- Log This Flight -->
-    <div class="card" id="opsLogCard">
-      <h3 class="cardtitle">Log This Flight</h3>
-      <div class="opspreview" id="opsPreview" aria-live="polite"></div>
-      <button type="button" class="mtnpill" id="opsMountainBtn" aria-pressed="false"><span class="mtnname" id="opsMountainLabel">Mountain (14 CFR 95)</span><span class="mtnwhy" id="opsMountainWhy">Auto: altitude &ge; 5,000 ft or Part 95 GPS &middot; tap to change</span></button>
-      <div class="formwarn hidden" id="opsLogWarn"></div>
-      <button type="button" class="btn primary bigbtn opslogbtn" id="opsLogBtn">Log Flight</button>
-      <div class="btnrow">
-        <button type="button" class="btn" id="opsEditBtn">Edit in Log Flight</button>
-        <button type="button" class="btn hidden" id="dipSendBtn" aria-hidden="true" tabindex="-1">Edit in Log Flight</button>
-      </div>
-    </div>
-
-    <!-- VERY BOTTOM: Completed Checklist reference drawer -->
-    <details class="card ckdrawer" id="ckDrawer">
-      <summary id="ckSummary">Completed Checklist (0 / 13) &#9662;</summary>
-      <div id="ckDoneList" class="ckdonelist"></div>
-      <button type="button" class="btn ckreset" id="ckResetBtn">Reset Checklist</button>
-    </details>
-  </section>
-
-
-  <!-- ======================= GPS COORDINATE CONVERTER (v17, sub-view of Flight Ops) ======================= -->
-  <section class="view" id="view-gps" aria-labelledby="gpsTitle">
-    <button type="button" class="btn gpsback" id="gpsBackBtn">&#8592; Back to Flight Ops</button>
+  <div class="cockpitgps" id="view-gps" aria-labelledby="gpsTitle">
+    <button type="button" class="btn gpsback hidden" id="gpsBackBtn">&#8592; Back to Flight Ops</button>
     <div class="viewhead"><h2 id="gpsTitle">GPS Coordinate Converter</h2><span class="offlinepill">OFFLINE OK</span></div>
     <div class="card gpscard">
       <div class="gpsmodes" id="gpsModes" role="tablist">
@@ -799,7 +829,9 @@
       <h3 class="cardtitle">Recent Coordinates</h3>
       <div id="gpsRecent" class="gpsrecent"><p class="muted small">No recent coordinates yet.</p></div>
     </div>
-    <button type="button" class="btn gpsback" id="gpsBackBtn2">&#8592; Back to Flight Ops</button>
+    <button type="button" class="btn gpsback hidden" id="gpsBackBtn2">&#8592; Back to Flight Ops</button>
+  </div>
+    </div>
   </section>
 
   <!-- ======================= TAB 4: BACKUP & SYNC ======================= -->
@@ -887,6 +919,7 @@
 <nav class="tabs" aria-label="Main">
   <button type="button" class="tab" data-view="duty"><span class="ticon">&#9788;</span><span>Duty</span></button>
   <button type="button" class="tab active" data-view="log"><span class="ticon">&#9998;</span><span>Log</span></button>
+  <button type="button" class="tab" data-view="cockpit"><span class="ticon">&#127911;</span><span>Cockpit</span></button>
   <button type="button" class="tab" data-view="fuel"><span class="ticon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true" style="display:block;margin:0 auto"><rect x="3" y="4" width="18" height="2" rx="1"/><rect x="11" y="6" width="2" height="3"/><path d="M12 9c-3.5 0-6 1.5-6.5 4.2L5 15h10.5c1.6 0 2.5-.9 2.5-2.2V12c0-1.9-2.4-3-6-3zm-4.2 3.2c.4-1.1 1.7-1.7 3.7-1.7v2.3H7.6l.2-.6z"/><path d="M17.5 11.5L22 10.5v2l-4.5.7z"/><rect x="21" y="8.5" width="1.8" height="5" rx="0.8"/><path d="M7 16.5h9v1.5H7z"/><path d="M9 15h1.5v2H9zm4.5 0H15v2h-1.5z"/></svg></span><span>Flight Ops</span></button>
   <button type="button" class="tab" data-view="history"><span class="ticon">&#9776;</span><span>Logbook</span></button>
   <button type="button" class="tab" data-view="totals"><span class="ticon">&#931;</span><span>Totals</span></button>
@@ -992,11 +1025,11 @@
   </div>
 </div>
 
-<script src="./airports-icao.js?v=36.3"></script>
-<script src="./part95.js?v=36.3"></script>
-<script src="./gps-convert.js?v=36.3"></script>
-<script src="./app.js?v=36.3"></script>
-<script src="./qrgen.js?v=36.3"></script>
-<script src="./hmgb.js?v=36.3"></script>
+<script src="./airports-icao.js?v=36.4"></script>
+<script src="./part95.js?v=36.4"></script>
+<script src="./gps-convert.js?v=36.4"></script>
+<script src="./app.js?v=36.4"></script>
+<script src="./qrgen.js?v=36.4"></script>
+<script src="./hmgb.js?v=36.4"></script>
 </body>
 </html>

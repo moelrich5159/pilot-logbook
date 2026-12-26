@@ -1283,3 +1283,58 @@ input[data-no-upper="1"],textarea[data-no-upper="1"],[data-no-upper="1"] input,[
 .wxbriefgrid span{display:block;font-size:.68rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .wxbriefgrid b{display:block;font-size:1.05rem;margin-top:2px}
 @media (max-width:520px){.wxbriefgrid{grid-template-columns:1fr}}
+
+/* ======================= v36.4: TAKEOFF -> LAND flow, Cockpit tab, Frequency Card ======================= */
+nav.tabs{grid-template-columns:repeat(9,1fr)}
+nav.tabs .tab{font-size:.56rem;padding-left:0;padding-right:0;min-width:0}
+nav.tabs .tab span:last-child{font-size:.56rem;white-space:nowrap;letter-spacing:-.01em}
+@media (max-width:420px){nav.tabs .tab span:last-child{font-size:.53rem}}
+@media (max-width:360px){nav.tabs .tab span:last-child{font-size:.48rem}}
+.flightstatecard{display:flex;flex-direction:column;gap:10px}
+.flightstatecard .routebar{margin:0}
+.flightstatecard .ftstart{min-height:96px!important}
+.flightstatecard .ftstartmain{font-size:2.4rem}
+.ftrunning{border:2px solid #4ade80;border-radius:14px;padding:6px 8px 8px;background:#000}
+.ftlandwrap.hidden{display:none}
+.flightstatecard .landrow{grid-template-columns:1fr 1fr;gap:10px}
+.flightstatecard .landrow .ldgpill{grid-column:1 / -1;justify-self:center}
+.flightstatecard .landedbtn,.flightstatecard .shutdownbtn{min-height:92px}
+.flightstatecard .landedbtn .landedmain,.flightstatecard .shutdownbtn .shutdownmain{font-size:1.9rem}
+.flightstatecard .landedbtn .landedsub,.flightstatecard .shutdownbtn .shutdownsub{font-size:.8rem;font-weight:700}
+.flightstatecard .ftactions3{flex-wrap:wrap}
+button.phasebanner.cockpitjump{display:block;width:100%;text-align:left;cursor:pointer;font:inherit;font-weight:800}
+.cockpitjumps{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:6px 0;background:var(--bg,#060c18)}
+.cockpitjumpbtn{min-height:48px;border-radius:12px;border:2px solid #ff5a1f;background:#0b162a;color:#fff;font-weight:900;font-size:.95rem}
+.cockpitjumpbtn:active{background:#ff5a1f}
+.cockpitflight{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 10px;padding:8px 10px;border:1px solid #5B7A9D;border-radius:12px;font-weight:800;font-size:.85rem}
+.cockpitflight .cstxt.live{color:#4ade80}
+.cockpitflight .btn{min-height:40px;white-space:nowrap}
+#view-cockpit .card{scroll-margin-top:66px}
+.freqhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.freqsrc{font-size:.68rem;font-weight:900;letter-spacing:.04em;color:#ff7a45}
+.freqscope{margin:2px 0 8px}
+.freqlist{display:flex;flex-direction:column;gap:6px;margin:6px 0 10px}
+.freqrow{border:1px solid #5B7A9D;border-radius:10px;padding:8px 10px;background:rgba(91,122,157,.08)}
+.freqmain{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.freqname{font-weight:800;font-size:1rem}
+.freqval{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:900;font-size:1.35rem;color:#4ade80;font-variant-numeric:tabular-nums}
+.freqextra{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.78rem;margin-top:3px;opacity:.9}
+.freqedit{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.freqedit .freqf-name{grid-column:1 / -1}
+.freqf{display:flex;flex-direction:column;gap:3px;font-size:.75rem;font-weight:800}
+.freqf input,.freqf select{min-height:46px;font-size:1.05rem;width:100%}
+.freqdel{grid-column:1 / -1;min-height:42px;color:#fca5a5}
+.freqactions{flex-wrap:wrap}
+.freqactions .btn{min-height:50px;flex:1 1 30%}
+.cockpitgpscard{padding:8px}
+.cockpitgpscard .viewhead h2{font-size:1.15rem}
+.ckrow.ckfreq{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;cursor:pointer}
+.ckfreqprev{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:5px}
+.prefreqchip{border:1px solid #5B7A9D;border-radius:999px;padding:3px 9px;font-size:.78rem;font-weight:700}
+.prefreqnone{color:#fbbf24;font-weight:800;font-size:.85rem}
+.ckfreqbtn{grid-column:1 / -1;min-height:46px;font-weight:900;border-color:#ff5a1f}
+body:not(.dark) .cockpitjumpbtn{background:#fff;color:#000}
+body:not(.dark) .cockpitjumps{background:#fff}
+body:not(.dark) .freqval{color:#166534}
+.flightstatecard .landrow,.flightstatecard .landrow.withshutdown{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.flightstatecard .landrow .landedbtn,.flightstatecard .landrow .shutdownbtn{min-width:0}.flightstatecard .landedbtn .landedsub,.flightstatecard .shutdownbtn .shutdownsub{text-align:center}
+@media (max-width:420px){.flightstatecard .landedbtn .landedmain,.flightstatecard .shutdownbtn .shutdownmain{font-size:1.6rem;letter-spacing:.04em}.flightstatecard .landedbtn,.flightstatecard .shutdownbtn{padding-left:4px;padding-right:4px}}

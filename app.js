@@ -298,14 +298,16 @@
     if (!opts.fromPop && prev && prev !== v && window.history && history.pushState) {
       try { history.pushState({ view: v }, '', location.pathname + location.search + '#' + v); } catch (_) {}
     }
-    ['log', 'history', 'totals', 'limits', 'fuel', 'backup', 'gps', 'duty', 'hmgb'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
-    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v || (v === 'gps' && b.dataset.view === 'fuel')); });
+    if (v === 'gps') v = 'cockpit'; // v36.4: GPS Converter lives on the Cockpit tab
+    ['log', 'history', 'totals', 'limits', 'fuel', 'backup', 'gps', 'duty', 'hmgb', 'cockpit'].forEach(function (k) { if ($('view-' + k)) $('view-' + k).classList.toggle('active', k === v); });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v); });
     if (v === 'history') renderHistory();
     if (v === 'totals') renderTotals();
     if (v === 'backup') renderBackup();
     if (v === 'limits') renderLimits();
     if (v === 'duty') renderDuty();
     if (v === 'hmgb' && window.FBHmgb) window.FBHmgb.render();
+    if (v === 'cockpit') { renderFuel(); startFuelTicker(); renderDip(); renderFreqCard(); renderCockpitStrip(); }
     if (v === 'fuel') { renderFuel(); renderFlightTimer(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsTiles(); renderOpsPreview(); }
     if (typeof renderCockpitHud === 'function') renderCockpitHud();
     if (v === 'log' && !state.editingId && $('fHobbsEnd').value === '') prefillFormHobbs();
@@ -1911,6 +1913,9 @@
     var running = !!t.startTime && !stopped;
     if (typeof renderShutdownControls === 'function') { renderShutdownControls(); renderMatocLimit(); }
     $('ftIdle').classList.toggle('hidden', !idle);
+    if ($('ftLandWrap')) $('ftLandWrap').classList.toggle('hidden', idle && !flowState().tookOff);
+    $('flightTimerCard').classList.toggle('inflight', running);
+    if (typeof renderCockpitStrip === 'function') renderCockpitStrip();
     $('ftRunning').classList.toggle('hidden', !running);
     $('ftStopped').classList.toggle('hidden', !stopped);
     if (running) {
@@ -2019,7 +2024,7 @@
     if ($('ftEditTakeoffBtn')) $('ftEditTakeoffBtn').addEventListener('click', function () { openKeypad('takeoff'); });
     if ($('ftEditStoppedBtn')) $('ftEditStoppedBtn').addEventListener('click', function () { openKeypad('takeoff'); });
     // v34: the timer card's End Flight = SHUTDOWN (stops clock, counts the landing, post-shutdown FUEL?).
-    $('ftEndBtn').addEventListener('click', function () { if ($('shutdownBtn')) onShutdownTap(); else endFlightTimer(); });
+    if ($('ftEndBtn')) $('ftEndBtn').addEventListener('click', function () { if ($('shutdownBtn')) onShutdownTap(); else endFlightTimer(); });
     $('ftResetBtn').addEventListener('click', function () {
       if (flightTimerState().startTime && !confirm('Reset Flight Timer? This clears the active flight clock.')) return;
       resetFlightTimer(false);
@@ -3394,6 +3399,7 @@
     { id: 'startHobbs', label: 'Starting Hobbs', phase: 'pre', hobbs: 'opsHobbsStart' },
     { id: 'runup', label: 'Run-Up', phase: 'pre' },
     { id: 'following', label: 'Flight Following', phase: 'pre' },
+    { id: 'freqs', label: 'Frequencies Verified / Loaded', phase: 'pre' },
     { id: 'shutdown', label: 'Shutdown', phase: 'post' },
     { id: 'postflight', label: 'Post-Flight', phase: 'post' },
     { id: 'endHobbs', label: 'Ending Hobbs', phase: 'post', hobbs: 'opsHobbsEnd' },
@@ -3468,7 +3474,7 @@
     });
     var pre = ckDoneCount(c, 'pre'), post = ckDoneCount(c, 'post'), all = pre + post;
     // v27: auto-collapse Pre-Flight into a compact 1-line summary bar at 7/7 (keeping inline Bucket/Tanked & 1-tap Edit).
-    var preCollapsed = pre === 8 && !preChecklistExpanded;
+    var preCollapsed = pre === 9 && !preChecklistExpanded;
     $('preflightCard').classList.remove('hidden');
     $('preflightCard').classList.toggle('collapsed', preCollapsed);
     if ($('preFullHead')) $('preFullHead').classList.toggle('hidden', preCollapsed);
@@ -3476,9 +3482,9 @@
     if ($('preMissionChecks')) $('preMissionChecks').classList.toggle('hidden', preCollapsed);
     if ($('preSummaryBar')) $('preSummaryBar').classList.toggle('hidden', !preCollapsed);
     $('postflightCard').classList.toggle('hidden', post === 5);
-    $('preCount').textContent = pre + ' / 8';
+    $('preCount').textContent = pre + ' / 9';
     $('postCount').textContent = post + ' / 5';
-    $('ckSummary').innerHTML = 'Completed Checklist (' + all + ' / 13) <span class="ckcaret">&#9662;</span>';
+    $('ckSummary').innerHTML = 'Completed Checklist (' + all + ' / 14) <span class="ckcaret">&#9662;</span>';
     // Keep stored Hobbs snapshot current if he edits a Hobbs after confirming it.
     var changed = false;
     CK_ITEMS.forEach(function (it) {
@@ -3509,7 +3515,7 @@
   function initChecklist() {
     if (!$('preflightCard')) return;
     Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckrow[data-ck]'), function (row) {
-      if (row.classList.contains('ckhobbs')) return;
+      if (row.classList.contains('ckhobbs') || row.classList.contains('ckfreq')) return;
       row.addEventListener('click', function () { checkItem(row.dataset.ck); });
       row.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); checkItem(row.dataset.ck); } });
     });
@@ -3527,6 +3533,12 @@
       renderChecklist();
       var dr = $('ckDrawer');
       if (dr) dr.open = true;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#view-fuel .ckrow.ckfreq'), function (row) {
+      row.addEventListener('click', function (ev) {
+        if (ev.target.closest && ev.target.closest('button')) return;
+        checkItem(row.dataset.ck);
+      });
     });
     $('ckResetBtn').addEventListener('click', function () {
       if (ckDoneCount(ckState()) && !confirm('Reset the flight checklist? Hobbs, fuel and dip counts stay as they are.')) return;
@@ -3571,6 +3583,7 @@
     initKeypad();
     initGps();
     initChecklist();
+    initCockpitTab();
     $('cancelEditBtn').addEventListener('click', function () { resetForm(); showView('history'); });
     $('fType').addEventListener('change', function () {
       $('customTypeRow').classList.toggle('hidden', this.value !== '__custom');
@@ -4284,10 +4297,10 @@
     // Keyboard / assistive activation only (detail 0). Real taps/clicks already acted on pointerdown.
     btn.addEventListener('click', function (ev) { if (ev.detail === 0) fn(); });
   }
-  function openGpsConverter() { showView('gps'); }
+  function openGpsConverter() { cockpitJump('gps'); }
   function initGps() {
     if (!$('view-gps')) return;
-    $('gpsConvertBtn').addEventListener('click', openGpsConverter);
+    if ($('gpsConvertBtn')) $('gpsConvertBtn').addEventListener('click', openGpsConverter);
     $('gpsBackBtn').addEventListener('click', function () { showView('fuel'); });
     $('gpsBackBtn2').addEventListener('click', function () { showView('fuel'); });
     Array.prototype.forEach.call(document.querySelectorAll('#gpsModes .gpsmode'), function (b) { b.addEventListener('click', function () { gpsSetMode(b.dataset.mode); }); });
@@ -5367,7 +5380,7 @@
     b.classList.toggle('done', !!f.shutdown);
     b.disabled = !!f.shutdown;
     var sub = b.querySelector('.shutdownsub');
-    if (sub) sub.textContent = f.shutdown ? 'Flight ended · log flight below' : 'End flight · engines off';
+    if (sub) sub.textContent = f.shutdown ? 'Flight ended · log flight below' : 'End Sortie · engines off';
     var row = b.parentNode; if (row) row.classList.toggle('withshutdown', show || !!f.shutdown);
   }
 
@@ -5401,6 +5414,7 @@
     return { add: add, updated: true, fuel: next };
   }
   function verifyCurrentFuel() {
+    if (state.view !== 'cockpit') showView('cockpit');
     try { $('fuelCheckCard').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
     openKeypad('current');
   }
@@ -6686,6 +6700,169 @@
   }
 
   window.HLog = { reserveLbs: reserveLbs, setReserveLbs: setReserveLbs, showView: showView, todayISO: todayISO, savedHobbs: savedHobbs, hobbsMap: hobbsMap, usfsLimits: usfsLimits, timerElapsedMs: timerElapsedMs, fuelCalc: fuelCalc, fuelState: fuelState, rtbCalc: rtbCalc, gpsParse: function (s, o) { return window.GpsConvert.parse(s, o); }, state: state, csvToEntries: csvToEntries, computeTotals: computeTotals, entryToCsvRow: entryToCsvRow, CSV_HEADERS: CSV_HEADERS, loadReconciledLogbook: loadReconciledLogbook, matocB24: matocB24, densityAltitude: densityAltitude, wxLocation: wxLocation, wxStore: wxStore, dutyReadout: dutyReadout, dutyStore: dutyStore, startDutyDay: startDutyDay, endDutyDay: endDutyDay, airportByIcao: airportByIcao, findNearestAirports: findNearestAirports, classifyFix: classifyFix, apList: apList, srcBadgeText: srcBadgeText };
+
+
+  // ======================= v36.4: Cockpit tab + editable Frequency Card =======================
+  var FREQ_LS = 'hlog.cockpitFreqs.v1';
+  var freqEditing = false;
+  function cockpitJump(anchor, edit) {
+    showView('cockpit');
+    if (anchor === 'freqs') { if (edit) freqEditing = true; renderFreqCard(); }
+    var el = document.querySelector('#view-cockpit [data-cockpit-anchor="' + anchor + '"]');
+    if (el && el.scrollIntoView) setTimeout(function () { try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { el.scrollIntoView(); } }, 30);
+  }
+  function incidentComms() {
+    try { if (window.FBHmgb && window.FBHmgb.activeComms) return window.FBHmgb.activeComms(); } catch (e) {}
+    return null;
+  }
+  function freqScopeKey(inc) { return inc ? (inc.baseId + '|' + inc.fireId) : 'local'; }
+  function freqClone(rows) { return JSON.parse(JSON.stringify(rows || [])); }
+  function freqRows() {
+    var inc = incidentComms();
+    var saved = load(FREQ_LS, null);
+    if (saved && saved.customized && Array.isArray(saved.rows) && saved.scope === freqScopeKey(inc)) {
+      return { rows: saved.rows, custom: true, inc: inc };
+    }
+    return { rows: inc ? freqClone(inc.rows) : [], custom: false, inc: inc };
+  }
+  function freqSaveRows(rows) {
+    var inc = incidentComms();
+    save(FREQ_LS, { scope: freqScopeKey(inc), customized: true, rows: rows, updatedAt: Date.now() });
+    try { if (window.FBHmgb && window.FBHmgb.savePilotComms) window.FBHmgb.savePilotComms(rows); } catch (e) {}
+  }
+  function freqIsAm(r) { return r.band === 'VHF-AM'; }
+  function freqIsRpt(r) { return r.band === 'TDFM Repeater' || (r.tx && r.rx && String(r.tx) !== String(r.rx)); }
+  function freqFmt(v) { var n = parseFloat(v); return isFinite(n) && String(v).trim() !== '' ? n.toFixed(3) : (v ? String(v) : '\u2014'); }
+  function freqHasValue(r) { return !!(r && (String(r.rx || '').trim() || String(r.tx || '').trim())); }
+  function renderFreqCard() {
+    if (!$('freqList')) return;
+    var st = freqRows();
+    var rows = st.rows;
+    var inc = st.inc;
+    $('freqScope').textContent = inc && inc.fireName ? ((inc.baseName || inc.baseId) + ' \u00b7 ' + inc.fireName) : 'Today\u2019s frequencies';
+    $('freqSrc').textContent = st.custom ? 'PILOT UPDATED' : (inc ? 'FROM INCIDENT COMMS' : '');
+    $('freqEditBtn').textContent = freqEditing ? 'Done' : 'Edit Freqs';
+    $('freqEditBtn').setAttribute('aria-pressed', freqEditing ? 'true' : 'false');
+    $('freqReloadBtn').classList.toggle('hidden', !(st.custom && inc));
+    var h = '';
+    if (!rows.length) h = '<p class="muted small freqempty">No freqs set \u2014 tap + Add Freq to enter today\u2019s frequencies.</p>';
+    rows.forEach(function (r, i) {
+      if (!freqEditing) {
+        var bits = [];
+        if (freqIsRpt(r) && r.tx) bits.push('<span><b>Repeater TX</b> ' + esc(freqFmt(r.tx)) + '</span>');
+        if (!freqIsAm(r)) {
+          if (r.rxTone && r.rxTone !== 'CSQ') bits.push('<span><b>RX Tone</b> ' + esc(r.rxTone) + '</span>');
+          if (r.txTone) bits.push('<span><b>TX Tone</b> ' + esc(r.txTone) + '</span>');
+        }
+        if (r.tac) bits.push('<span><b>Tactical</b> ' + esc(freqFmt(r.tac)) + '</span>');
+        if (r.band) bits.push('<span class="freqband">' + esc(r.band) + '</span>');
+        h += '<div class="freqrow" data-freq-i="' + i + '"><div class="freqmain"><span class="freqname">' + esc(r.label || '\u2014') + '</span><span class="freqval">' + esc(freqFmt(r.rx)) + '</span></div>' +
+          (bits.length ? '<div class="freqextra">' + bits.join('') + '</div>' : '') + '</div>';
+      } else {
+        h += '<div class="freqrow editing" data-freq-i="' + i + '"><div class="freqedit">' +
+          '<label class="freqf freqf-name"><span>Label</span><input type="text" data-freq-k="label" value="' + esc(r.label || '') + '" placeholder="e.g. Air-to-Air Rotary" autocapitalize="characters"></label>' +
+          '<label class="freqf"><span>Frequency (RX)</span><input type="text" inputmode="decimal" data-freq-k="rx" value="' + esc(r.rx || '') + '" placeholder="123.025"></label>' +
+          '<label class="freqf"><span>Repeater TX</span><input type="text" inputmode="decimal" data-freq-k="tx" value="' + esc(r.tx && String(r.tx) !== String(r.rx) ? r.tx : '') + '" placeholder="\u2014"></label>' +
+          '<label class="freqf"><span>TX Tone</span><input type="text" data-freq-k="txTone" value="' + esc(r.txTone || '') + '" placeholder="\u2014" autocapitalize="characters"></label>' +
+          '<label class="freqf"><span>RX Tone</span><input type="text" data-freq-k="rxTone" value="' + esc(r.rxTone || '') + '" placeholder="\u2014" autocapitalize="characters"></label>' +
+          '<label class="freqf"><span>Tactical / Slot</span><input type="text" inputmode="decimal" data-freq-k="tac" value="' + esc(r.tac || '') + '" placeholder="\u2014"></label>' +
+          '<label class="freqf"><span>Band</span><select data-freq-k="band">' + ['VHF-AM', 'TDFM FM', 'TDFM Repeater'].map(function (b) { return '<option' + ((r.band || 'TDFM FM') === b ? ' selected' : '') + '>' + b + '</option>'; }).join('') + '</select></label>' +
+          '<button type="button" class="btn small freqdel" data-freq-del="' + i + '">Delete</button>' +
+          '</div></div>';
+      }
+    });
+    $('freqList').innerHTML = h;
+    renderPreFreqPreview();
+  }
+  function renderPreFreqPreview() {
+    var box = $('preFreqPreview');
+    if (!box) return;
+    var rows = freqRows().rows.filter(freqHasValue);
+    if (!rows.length) { box.innerHTML = '<span class="prefreqnone">No freqs set \u2014 tap to update</span>'; return; }
+    box.innerHTML = rows.slice(0, 6).map(function (r) { return '<span class="prefreqchip"><b>' + esc(r.label || 'Freq') + '</b> ' + esc(freqFmt(r.rx)) + '</span>'; }).join('') +
+      (rows.length > 6 ? '<span class="prefreqchip">+' + (rows.length - 6) + ' more</span>' : '');
+  }
+  function renderCockpitStrip() {
+    var el = $('cockpitFlightStrip');
+    if (!el) return;
+    var t = flightTimerState();
+    var running = !!t.startTime && !!t.running;
+    var txt;
+    if (running) txt = '<span class="csdot"></span> IN FLIGHT \u00b7 ' + flightTallyText(Math.max(0, Date.now() - t.startTime)) + ' \u00b7 Takeoff ' + clockHM(t.startTime);
+    else if (t.startTime && t.endTime) txt = 'FLIGHT COMPLETE \u00b7 ' + flightDoneText(Math.max(0, t.endTime - t.startTime));
+    else txt = 'ON GROUND \u00b7 not airborne';
+    el.innerHTML = '<span class="cstxt' + (running ? ' live' : '') + '">' + txt + '</span><button type="button" class="btn small" data-cockpit-flightops="1">' + (running ? 'LAND / SHUTDOWN' : 'TAKEOFF') + ' on Flight Ops &#8250;</button>';
+  }
+  function initCockpitTab() {
+    if (!$('view-cockpit')) return;
+    document.addEventListener('click', function (ev) {
+      var j = ev.target.closest && ev.target.closest('[data-cockpit-jump]');
+      if (j) {
+        ev.preventDefault();
+        if (j.id === 'preFreqReviewBtn') ev.stopPropagation();
+        cockpitJump(j.dataset.cockpitJump, j.id === 'preFreqReviewBtn');
+        return;
+      }
+      var fo = ev.target.closest && ev.target.closest('[data-cockpit-flightops]');
+      if (fo) { showView('fuel'); return; }
+    });
+    var prev = $('preFreqPreview');
+    if (prev) prev.addEventListener('click', function (ev) { ev.stopPropagation(); cockpitJump('freqs', true); });
+    $('freqEditBtn').addEventListener('click', function () { freqEditing = !freqEditing; renderFreqCard(); });
+    $('freqAddBtn').addEventListener('click', function () {
+      var rows = freqClone(freqRows().rows);
+      rows.push({ id: 'ch' + Date.now().toString(36), label: '', band: 'TDFM FM', rx: '', tx: '', rxTone: '', txTone: '', bw: 'N', mode: 'Analog', tac: '' });
+      freqSaveRows(rows);
+      freqEditing = true;
+      renderFreqCard();
+      var inputs = $('freqList').querySelectorAll('.freqrow.editing input[data-freq-k="label"]');
+      if (inputs.length) { try { inputs[inputs.length - 1].focus(); } catch (e) {} }
+    });
+    $('freqReloadBtn').addEventListener('click', function () {
+      if (!confirm('Reload frequencies from Helibase / Incident Comms? Your manual cockpit edits for this fire will be replaced.')) return;
+      save(FREQ_LS, null);
+      renderFreqCard();
+      toast('Frequencies reloaded from Incident Comms');
+    });
+    $('freqList').addEventListener('input', function (ev) {
+      var inp = ev.target;
+      if (!inp.dataset || !inp.dataset.freqK) return;
+      var row = inp.closest('[data-freq-i]');
+      if (!row) return;
+      var rows = freqClone(freqRows().rows);
+      var r = rows[+row.dataset.freqI];
+      if (!r) return;
+      var prevRx = r.rx;
+      r[inp.dataset.freqK] = inp.value;
+      // Simplex channels keep TX in step with RX; split repeaters keep their own TX.
+      if (inp.dataset.freqK === 'rx' && r.band !== 'TDFM Repeater' && (!r.tx || String(r.tx) === String(prevRx))) r.tx = inp.value;
+      freqSaveRows(rows);
+      renderPreFreqPreview();
+      var inc = incidentComms();
+      $('freqSrc').textContent = 'PILOT UPDATED';
+      $('freqReloadBtn').classList.toggle('hidden', !inc);
+    });
+    $('freqList').addEventListener('change', function (ev) {
+      if (ev.target && ev.target.tagName === 'SELECT') $('freqList').dispatchEvent(new Event('input', { bubbles: false }));
+    });
+    // select change: handle directly
+    $('freqList').addEventListener('change', function (ev) {
+      var inp = ev.target;
+      if (!inp.dataset || inp.dataset.freqK !== 'band') return;
+      var row = inp.closest('[data-freq-i]');
+      var rows = freqClone(freqRows().rows);
+      if (rows[+row.dataset.freqI]) { rows[+row.dataset.freqI].band = inp.value; freqSaveRows(rows); }
+    });
+    $('freqList').addEventListener('click', function (ev) {
+      var d = ev.target.closest && ev.target.closest('[data-freq-del]');
+      if (!d) return;
+      var rows = freqClone(freqRows().rows);
+      rows.splice(+d.dataset.freqDel, 1);
+      freqSaveRows(rows);
+      renderFreqCard();
+    });
+    renderFreqCard();
+  }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
