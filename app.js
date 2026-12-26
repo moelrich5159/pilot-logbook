@@ -193,8 +193,13 @@
   function pendingEntries() { return state.entries.filter(function (e) { return e.dirty || !e.syncedAt; }); }
 
   // ---------------- navigation ----------------
-  function showView(v) {
+  function showView(v, opts) {
+    opts = opts || {};
+    var prev = state.view;
     state.view = v;
+    if (!opts.fromPop && prev && prev !== v && window.history && history.pushState) {
+      try { history.pushState({ view: v }, '', location.pathname + location.search + '#' + v); } catch (_) {}
+    }
     ['log', 'history', 'totals', 'limits', 'fuel', 'backup', 'gps'].forEach(function (k) { $('view-' + k).classList.toggle('active', k === v); });
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('active', b.dataset.view === v || (v === 'gps' && b.dataset.view === 'fuel')); });
     if (v === 'history') renderHistory();
@@ -203,6 +208,7 @@
     if (v === 'limits') renderLimits();
     if (v === 'fuel') { renderFuel(); startFuelTicker(); renderDip(); renderOpsAircraft(); loadOpsStartHobbs(); renderOpsTiles(); renderOpsPreview(); }
     if (v === 'log' && !state.editingId && $('fHobbsEnd').value === '') prefillFormHobbs();
+    if (v === 'log' && typeof refreshQuickBtns === 'function') refreshQuickBtns();
     window.scrollTo(0, 0);
   }
 
@@ -2463,12 +2469,18 @@
       var s = opsState(); s.end = this.value; saveOps(s);
       updateOpsHobbs();
     });
+    function syncOpsMissionPills() {
+      if ($('opsBucketChk')) $('opsBucketChk').closest('.missioncheck').classList.toggle('on', $('opsBucketChk').checked);
+      if ($('opsTankedChk')) $('opsTankedChk').closest('.missioncheck').classList.toggle('on', $('opsTankedChk').checked);
+    }
     ['opsBucketChk', 'opsTankedChk'].forEach(function (id) {
       $(id).addEventListener('change', function () {
         var s = opsState(); s.bucket = $('opsBucketChk').checked; s.tanked = $('opsTankedChk').checked; saveOps(s);
+        syncOpsMissionPills();
         renderOpsPreview();
       });
     });
+    syncOpsMissionPills();
     $('fbAlt').addEventListener('input', function () { var s = opsState(); s.alt = this.value; saveOps(s); renderOpsPreview(); renderOpsTiles(); });
     ['fbStart', 'fbEnd'].forEach(function (id) { $(id).addEventListener('input', renderOpsPreview); });
     $('opsLogBtn').addEventListener('click', logOpsFlight);
@@ -2685,16 +2697,56 @@
     $('newTailInput').addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter') { ev.preventDefault(); addTailFromInput(); }
     });
+    function refreshQuickBtns() {
+      var tot = num($('fTotal').value);
+      var pic = num($('fPic').value);
+      var sic = num($('fSic').value);
+      var xc = num($('fXc').value);
+      var hasTot = $('fTotal').value !== '' && tot > 0;
+      var picOn = hasTot && Math.abs(pic - tot) < 0.05 && sic < 0.05;
+      var sicOn = hasTot && Math.abs(sic - tot) < 0.05 && pic < 0.05;
+      var xcOn = hasTot && Math.abs(xc - tot) < 0.05;
+      Array.prototype.forEach.call(document.querySelectorAll('[data-quick]'), function (b) {
+        var q = b.dataset.quick;
+        var on = (q === 'pic' && picOn) || (q === 'sic' && sicOn) || (q === 'xc' && xcOn);
+        b.classList.toggle('active', on);
+        var base = q === 'pic' ? 'All PIC' : q === 'sic' ? 'All SIC' : 'All XC';
+        b.textContent = on ? ('\u2713 ' + base) : base;
+      });
+      var sum = $('fQuickSum');
+      if (sum) {
+        var parts = [];
+        if (pic > 0) parts.push('PIC ' + fmt(pic));
+        if (sic > 0) parts.push('SIC ' + fmt(sic));
+        if (xc > 0) parts.push('XC ' + fmt(xc));
+        sum.textContent = parts.length ? ('Set: ' + parts.join(' \u00b7 ') + ' hrs') : '';
+        sum.classList.toggle('hidden', !parts.length);
+      }
+    }
+    window.refreshQuickBtns = refreshQuickBtns;
+    window.addEventListener('popstate', function (ev) {
+      var v = (ev.state && ev.state.view) || (location.hash ? location.hash.slice(1) : '');
+      if (v && $('view-' + v)) showView(v, { fromPop: true });
+      else showView(IS_DEMO ? 'fuel' : 'log', { fromPop: true });
+    });
     Array.prototype.forEach.call(document.querySelectorAll('[data-quick]'), function (b) {
       b.addEventListener('click', function () {
         var total = $('fTotal').value;
-        if (total === '') { toast('Enter total flight time first'); $('fTotal').focus(); return; }
+        if (total === '' || num(total) <= 0) { toast('Enter Total Flight Time first'); $('fTotal').focus(); return; }
         var q = b.dataset.quick;
-        if (q === 'pic') { $('fPic').value = total; $('fSic').value = ''; }
-        if (q === 'sic') { $('fSic').value = total; $('fPic').value = ''; }
-        if (q === 'xc') { $('fXc').value = total; }
+        if (q === 'pic') { $('fPic').value = total; $('fSic').value = ''; toast('PIC set to ' + fmt(num(total)) + ' hrs'); }
+        if (q === 'sic') { $('fSic').value = total; $('fPic').value = ''; toast('SIC set to ' + fmt(num(total)) + ' hrs'); }
+        if (q === 'xc') {
+          if (Math.abs(num($('fXc').value) - num(total)) < 0.05) { $('fXc').value = ''; toast('XC cleared'); }
+          else { $('fXc').value = total; toast('XC set to ' + fmt(num(total)) + ' hrs'); }
+        }
+        refreshQuickBtns();
       });
     });
+    ['fTotal', 'fPic', 'fSic', 'fXc'].forEach(function (id) {
+      if ($(id)) $(id).addEventListener('input', refreshQuickBtns);
+    });
+    refreshQuickBtns();
     Object.keys(FLAG_FIELDS).forEach(function (flag) {
       var f = FLAG_FIELDS[flag];
       $(f.cb).addEventListener('change', function () {

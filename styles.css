@@ -649,3 +649,7 @@ body .demotimer .cardtitle,body:not(.dark) .demotimer .cardtitle{color:#ffd400}
 body .demotimer .btn{background:#060c18;color:#fff;border-color:#8fa3bf}
 body .demotimer .demoqmain{background:#ffd400;color:#000;border-color:#ffd400}
 body .demotimer input{background:#060c18;color:#fff;border-color:#8fa3bf}
+
+/* ---- v25: Active All PIC / SIC / XC chips + live summary ---- */
+.chipbtn.active{background:#fb4f14;color:#ffffff;border-color:#ffffff;font-weight:800}
+.quicksum{margin:6px 2px 0;font-weight:700;color:#facc15}
