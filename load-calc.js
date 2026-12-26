@@ -1,4 +1,4 @@
-/* Fire Bug v37.2 — Digital Interagency Helicopter Load Calculation
+/* Fire Bug v37.3 — Digital Interagency Helicopter Load Calculation
  * USFS/OAS Attachment 11 — OAS-67 / FS 5700-17 (11/03).
  *
  * SAFETY: Fire Bug never computes, guesses or looks up hover-ceiling performance.
@@ -1055,7 +1055,24 @@
     dualSignedToday: function () { var c = store().working[activeTail()]; return !!(c && c.status === 'locked' && c.date === todayISO()); },
     store: store,
     brief: brief,
-    SAFETY_NOTE: SAFETY_NOTE
+    SAFETY_NOTE: SAFETY_NOTE,
+    // v37.3: UH-60L PPC copies pilot-entered Max GW into Line 7a/7b of a DRAFT card only.
+    applyPpc: function (vals) {
+      var tail = activeTail();
+      var c = workingCard(tail);
+      if (c.status === 'locked') return { ok: false, reason: 'locked' };
+      if (c.status === 'pic') return { ok: false, reason: 'signed' };
+      ['hige', 'hoge', 'hogej'].forEach(function (k) {
+        if (vals[k] !== undefined && vals[k] !== '') {
+          c.cgw[k] = String(vals[k]);
+          c.ref[k] = String(vals.ref || '');
+        }
+      });
+      saveWorking(c);
+      currentTail = tail;
+      renderPilot();
+      return { ok: true };
+    }
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

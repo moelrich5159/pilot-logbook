@@ -1660,3 +1660,56 @@ body:not(.dark) .lcrules{background:#fff;color:#000;border-color:#000}
 .lcrecalc{border:3px solid #f59e0b;background:#f59e0b;color:#000;border-radius:12px;padding:10px;margin:8px 0;font-weight:800}
 .lcrecalc .small{font-weight:700;margin:4px 0 8px}
 .lcrecalc .btn{background:#000;color:#fff;border-color:#000}
+
+/* ===== v37.3 UH-60L Performance Planning Card (Army PPC / IPAC-style) ===== */
+.ppcslot{margin:6px 0}
+.ppc-hide-lc{display:none!important}
+.ckppcbtn{margin-left:4px}
+.ppcard{border:2px solid #FB4F14;border-radius:14px;padding:10px;background:var(--card);margin:6px 0}
+.ppctabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 8px}
+.ppctab{min-height:44px;border-radius:10px;border:2px solid #5B7A9D;background:transparent;color:inherit;font-weight:900;font-size:.82rem;padding:6px}
+.ppctab.active{background:#FB4F14;border-color:#FB4F14;color:#fff}
+.ppchead{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.ppctitle{font-weight:900;font-size:1.05rem}
+.ppcsub{font-size:.78rem;color:var(--muted);font-weight:700}
+.ppcref{border:2px solid #f59e0b;background:#f59e0b;color:#000;border-radius:10px;padding:6px 8px;font-weight:900;font-size:.82rem;margin:8px 0}
+.ppcpack{border:1px dashed #5B7A9D;border-radius:10px;padding:8px;font-size:.8rem;margin:6px 0}
+.ppcpack strong{display:block;margin-bottom:4px}
+.ppcimport{display:inline-block;margin-top:6px;cursor:pointer}
+.ppcsec{border-top:1px solid var(--line);padding-top:8px;margin-top:10px}
+.ppcsec h4{margin:0 0 6px;font-size:.95rem;font-weight:900}
+.ppcse{border:2px solid #FB4F14;border-radius:12px;padding:8px;margin-top:10px}
+.ppcgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ppcfield{display:flex;flex-direction:column;gap:2px;font-size:.74rem;font-weight:800;position:relative}
+.ppcfield input,.ppcfield textarea,.ppckit select{min-height:42px;border-radius:8px;border:1px solid var(--line);padding:6px 8px;font-size:16px;background:var(--bg);color:var(--text);width:100%;box-sizing:border-box}
+.ppcfield em{position:absolute;right:8px;bottom:11px;font-style:normal;font-size:.7rem;color:var(--muted);pointer-events:none}
+.ppcnotes{margin-top:8px}
+.ppcsync{font-size:.62rem;background:#1d4ed8;color:#fff;border-radius:6px;padding:1px 4px;margin-left:3px}
+.ppcmanual{background:#6b7280}
+.ppcouts{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.ppcout{border:1px solid var(--line);border-radius:8px;padding:5px 7px;display:flex;flex-direction:column}
+.ppcout span{font-size:.68rem;font-weight:800;color:var(--muted)}
+.ppcout strong{font-size:.95rem}
+.ppcout.ppcgood,.ppcbadge.ppcgood{border-color:#16a34a}
+.ppcout.ppcbad strong,.ppcbadge.ppcbad{color:#fff}
+.ppcbadge{border-radius:10px;padding:8px;font-weight:900;text-align:center;margin:4px 0 8px;border:2px solid #5B7A9D}
+.ppcbadge.ppcgood{background:#16a34a;color:#fff;border-color:#16a34a}
+.ppcbadge.ppcbad{background:#dc2626;border-color:#dc2626}
+.ppcbadge.ppcna{background:#334155;color:#fff}
+.ppcout.ppcbad{background:#dc2626;border-color:#dc2626}
+.ppckit{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px}
+.ppclbl{font-weight:900;font-size:.8rem}
+.ppcchecks{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px}
+.ppcchk{display:flex;gap:6px;align-items:center;font-size:.8rem;font-weight:700;min-height:36px}
+.ppcchk input{width:20px;height:20px}
+.ppcsmall{font-size:.7rem;color:var(--muted);margin-top:6px;line-height:1.35}
+.ppcwarn{border:2px solid #f59e0b;border-radius:8px;padding:6px;font-weight:800;font-size:.78rem;margin-top:6px}
+.ppcapply{margin-top:8px}
+.ppcapply .btn{width:100%;min-height:46px;font-weight:900}
+.ppcsharebar{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.ppcsharebar .btn{min-height:52px;font-weight:900;font-size:.95rem}
+.ppcactions{margin-top:8px}
+#ppcPrintRoot{display:none}
+@media print{body.ppc-printing > *:not(#ppcPrintRoot){display:none!important}body.ppc-printing #ppcPrintRoot{display:block!important}}
+@media (max-width:380px){.ppcgrid,.ppcouts,.ppcchecks{grid-template-columns:1fr}}
+

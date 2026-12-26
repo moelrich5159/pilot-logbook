@@ -1312,7 +1312,7 @@
     else if (pend) { pill.textContent = pend + ' pending'; pill.classList.add('pending'); }
     else { pill.textContent = 'Synced'; pill.classList.add('ok'); }
     var n = state.entries.length;
-    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.2';
+    $('headerSub').textContent = 'Offline-ready \u00b7 Encrypted Cloud Sync \u00b7 v37.3';
   }
   function readSettingsForm() {
     if ($('sSheetUrl')) state.settings.sheetUrl = $('sSheetUrl').value.trim();
@@ -6531,7 +6531,7 @@
     var keepAircraft = $('dutyAircraft') ? $('dutyAircraft').value : '';
     var keepHitch = $('dutyHitch') ? $('dutyHitch').value : '';
     var html = '';
-    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.2</span></div>';
+    html += '<div class="dutyrolebar">' + roleToggleHtml(role, 'data-dutyrole') + '<span class="dutyver">v37.3</span></div>';
 
     if (!act) {
       html += '<div class="card dutycard" id="dutyStartCard"><h3 class="cardtitle">Start Duty Day</h3>' +
